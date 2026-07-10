@@ -188,6 +188,25 @@ AI 开发时应遵循：
 3. **仅在描述项目当前状态时生成永久文档。**
 4. **绝不将历史报告作为永久仓库文件。**
 
+### AI 强制预读规则
+
+以下规则属于整个 eMathica 项目族的 AI 开发强制预读内容：
+
+1. 本文档：定义 Hub、仓库、模块和 GitHub 之间的知识归属。
+2. [`ThirdPartyOpenSourceGovernance.md`](./ThirdPartyOpenSourceGovernance.md)：定义第三方开源源码、字体、图片、数据集、模型及其他外部内容的引入、记录、修改与分发规则。
+
+任何 AI 在执行以下操作前，必须先阅读 `ThirdPartyOpenSourceGovernance.md`：
+
+- 引入第三方 Package
+- clone 或复制外部源码
+- vendor 第三方实现
+- 复制网上代码
+- 引入字体、图标、图片、音频、数据集或模型
+- 修改第三方文件
+- 升级第三方依赖
+- 删除第三方许可证文件
+- 将外部实现重写进 eMathica
+
 ⸻
 
 ## 文档所有权

@@ -10,7 +10,8 @@ eMathica 是一个数学创作平台，让每个人都能用数学表达、探�
 2. [Current Reality (当前状态)](./CurrentReality/) — 当前实际状态
 3. [Future Possibilities (未来可能)](./FuturePossibilities/) — 未来方向（非承诺）
 4. [Repository Index (仓库索引)](./RepositoryIndex/) — 仓库概览
-5. [Policies (知识标准)](./Policies/KnowledgeStandard.md) — 文档管理标准与规范
+5. [Policies (知识标准)](./Policies/KnowledgeStandard.md) — 文档管理标准与 AI 开发必读规则
+6. [Third-Party Open Source Governance (第三方开源治理)](./Policies/ThirdPartyOpenSourceGovernance.md) — 第三方源码、字体、资源、数据与模型的统一治理规则
 
 ## 快速导航
 
