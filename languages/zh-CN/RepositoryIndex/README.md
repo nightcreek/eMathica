@@ -14,6 +14,11 @@
 | `OpenMathInkDataset` | 数据集目录 | 开源数据集 | 规划中 |
 | `eMathica-Hub` | 门户目录 | 哲学、索引、当前状态 | 入口文档与导航 |
 
+## 专项索引
+
+- [Third-Party Index](./ThirdPartyIndex.md)
+  - 项目族级第三方源码、字体与本地声明入口总览
+
 ## 关系说明
 
 - Hub 提供导航和文档入口，不承载业务代码。
