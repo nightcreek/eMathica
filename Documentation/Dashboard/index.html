@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>eMathica Documentation Dashboard</title>
+<link rel="stylesheet" href="dashboard.css">
+</head>
+<body>
+<noscript><p class="noscript">此 Dashboard 需要启用 JavaScript。Markdown 文档系统仍然完整可用：<a href="../eMathica-Roadmap.md">Roadmap</a> · <a href="../Dashboard.md">Dashboard.md</a> · <a href="../Generated/DocumentationIndex.md">Index</a>。</p></noscript>
+
+<header class="topbar">
+  <div class="brand">
+    <h1>eMathica <span>Documentation Dashboard</span></h1>
+    <p class="subtitle">只读 · 生成视图 · 数据来源 <code>Generated/dashboard-data.json</code></p>
+  </div>
+  <div class="searchbox">
+    <input id="searchInput" type="search" placeholder="搜索节点 / 版本 / ADR / 任务 / 问题…" autocomplete="off">
+    <div id="searchResults" class="search-results hidden"></div>
+  </div>
+</header>
+
+<!-- Phase 6.2：主导航收敛为 Knowledge Map / Development / Issues & Decisions -->
+<nav class="tabs">
+  <button data-tab="map" class="tab active">Knowledge Map</button>
+  <button data-tab="dev" class="tab">Development</button>
+  <button data-tab="issues" class="tab">Issues &amp; Decisions</button>
+</nav>
+
+<main>
+  <!-- Knowledge Map（默认入口；含轻量 Summary，职责：结构 + 节点 + 依赖 + 详情） -->
+  <section id="map" class="view active">
+    <div class="map-toolbar">
+      <div id="kmSummary" class="km-summary"></div>
+      <div class="legend">
+        <span class="lg"><i style="background:#dc3c32"></i>0%</span>
+        <span class="lg"><i style="background:#f0be32"></i>50%</span>
+        <span class="lg"><i style="background:#28a050"></i>100%</span>
+        <span class="hint">节点颜色 = 当前版本进度</span>
+      </div>
+      <div id="depLegend" class="dep-legend hidden">
+        <span class="dl-item"><i class="dl-line dl-dep"></i>Depends on</span>
+        <span class="dl-item"><i class="dl-line dl-dpt"></i>Dependent</span>
+      </div>
+    </div>
+    <div class="map-wrap">
+      <div class="km-main">
+        <div class="km" id="kmContainer">
+          <svg class="km-lines" id="kmLines" aria-hidden="true"></svg>
+          <svg class="km-dep" id="kmDep" aria-hidden="true"></svg>
+          <div id="kmBranchLayer" class="km-branch"></div>
+        </div>
+      </div>
+      <aside id="nodeDetail" class="node-detail hidden"></aside>
+    </div>
+  </section>
+
+  <!-- Development：当前开发活动（High Priority / Active Tasks / Blocked） -->
+  <section id="dev" class="view">
+    <div class="filters">
+      <select id="devFilterModule"><option value="">Module: All</option></select>
+    </div>
+    <h2>High Priority</h2>
+    <ul id="highPriorityList" class="list"></ul>
+    <h2>Blocked</h2>
+    <ul id="blockedList" class="list"></ul>
+  </section>
+
+  <!-- Issues & Decisions：Known Issues | ADRs -->
+  <section id="issues" class="view">
+    <div class="id-tabs">
+      <button data-id="issues" class="id-tab active">Issues</button>
+      <button data-id="decisions" class="id-tab">Decisions</button>
+    </div>
+    <div id="idIssues" class="id-pane">
+      <div class="filters">
+        <select id="issueFilterModule"><option value="">Module: All</option></select>
+        <input id="issueSearch" type="search" placeholder="搜索问题…" autocomplete="off">
+      </div>
+      <div id="issueTables"></div>
+    </div>
+    <div id="idDecisions" class="id-pane hidden">
+      <div class="filters">
+        <input id="adrSearch" type="search" placeholder="搜索 ADR（ID / 标题 / 模块）…" autocomplete="off">
+      </div>
+      <div id="adrList" class="list"></div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  生成数据：<code>Documentation/Generated/dashboard-data.json</code>（GENERATED · DO NOT EDIT） ·
+  重新生成：<code>python3 Documentation/Generator/generate_all.py</code> ·
+  <a href="../Generated/DocumentationIndex.md">Documentation Index</a>
+</footer>
+
+<script src="dashboard.js"></script>
+</body>
+</html>

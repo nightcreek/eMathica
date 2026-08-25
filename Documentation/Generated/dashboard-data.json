@@ -1,0 +1,1245 @@
+{
+  "generated": true,
+  "doNotEdit": true,
+  "source": "Documentation/Generator/generate_dashboard_data.py",
+  "project": {
+    "moduleCount": 14,
+    "highPriorityCount": 5,
+    "activeTaskCount": 4,
+    "blockedCount": 3,
+    "adrCount": 6,
+    "developmentNodeCount": 14
+  },
+  "modules": [
+    {
+      "name": "PlaneCalculator",
+      "category": "Calculator",
+      "status": "Stabilizing",
+      "progress": 70,
+      "priority": "High",
+      "architectureRole": "consumer",
+      "dependencies": [
+        "MathEngine",
+        "GeometryKernel",
+        "SamplingEngine",
+        "CommandSystem",
+        "WorkspaceInfrastructure"
+      ],
+      "documents": {
+        "design": "Modules/PlaneCalculator/Design.md",
+        "development": "Modules/PlaneCalculator/Development.md",
+        "status": "Modules/PlaneCalculator/Status.md"
+      },
+      "relatedADR": [
+        "ADR-001",
+        "ADR-002",
+        "ADR-005"
+      ]
+    },
+    {
+      "name": "GeometryKernel",
+      "category": "Core Computation",
+      "status": "Implementing",
+      "progress": 45,
+      "priority": "High",
+      "architectureRole": "foundation",
+      "dependencies": [
+        "MathEngine"
+      ],
+      "documents": {
+        "design": "Modules/GeometryKernel/Design.md",
+        "development": "Modules/GeometryKernel/Development.md",
+        "status": "Modules/GeometryKernel/Status.md"
+      },
+      "relatedADR": [
+        "ADR-001",
+        "ADR-002",
+        "ADR-005",
+        "ADR-006"
+      ]
+    },
+    {
+      "name": "MathEngine",
+      "category": "Core Computation",
+      "status": "Stabilizing",
+      "progress": 75,
+      "priority": "High",
+      "architectureRole": "foundation",
+      "dependencies": [],
+      "documents": {
+        "design": "Modules/MathEngine/Design.md",
+        "development": "Modules/MathEngine/Development.md",
+        "status": "Modules/MathEngine/Status.md"
+      },
+      "relatedADR": [
+        "ADR-001",
+        "ADR-002",
+        "ADR-005",
+        "ADR-006"
+      ]
+    },
+    {
+      "name": "SamplingEngine",
+      "category": "Core Computation",
+      "status": "Implementing",
+      "progress": 40,
+      "priority": "High",
+      "architectureRole": "foundation",
+      "dependencies": [
+        "MathEngine",
+        "GeometryKernel"
+      ],
+      "documents": {
+        "design": "Modules/SamplingEngine/Design.md",
+        "development": "Modules/SamplingEngine/Development.md",
+        "status": "Modules/SamplingEngine/Status.md"
+      },
+      "relatedADR": [
+        "ADR-002",
+        "ADR-005",
+        "ADR-006"
+      ]
+    },
+    {
+      "name": "SurfaceRuntime",
+      "category": "Rendering",
+      "status": "Implementing",
+      "progress": 35,
+      "priority": "High",
+      "architectureRole": "foundation",
+      "dependencies": [
+        "GeometryKernel",
+        "SamplingEngine",
+        "MathEngine"
+      ],
+      "documents": {
+        "design": "Modules/SurfaceRuntime/Design.md",
+        "development": "Modules/SurfaceRuntime/Development.md",
+        "status": "Modules/SurfaceRuntime/Status.md"
+      },
+      "relatedADR": [
+        "ADR-002",
+        "ADR-004",
+        "ADR-005"
+      ]
+    },
+    {
+      "name": "Notebook",
+      "category": "Calculator",
+      "status": "Designed",
+      "progress": 15,
+      "priority": "Medium",
+      "architectureRole": "consumer",
+      "dependencies": [
+        "WorkspaceInfrastructure",
+        "MathEngine",
+        "DocumentAndExport",
+        "CommandSystem"
+      ],
+      "documents": {
+        "design": "Modules/Notebook/Design.md",
+        "development": "Modules/Notebook/Development.md",
+        "status": "Modules/Notebook/Status.md"
+      },
+      "relatedADR": [
+        "ADR-001",
+        "ADR-003"
+      ]
+    },
+    {
+      "name": "SpaceCalculator",
+      "category": "Calculator",
+      "status": "Implementing",
+      "progress": 25,
+      "priority": "Medium",
+      "architectureRole": "consumer",
+      "dependencies": [
+        "MathEngine",
+        "GeometryKernel",
+        "SamplingEngine",
+        "SurfaceRuntime",
+        "WorkspaceInfrastructure"
+      ],
+      "documents": {
+        "design": "Modules/SpaceCalculator/Design.md",
+        "development": "Modules/SpaceCalculator/Development.md",
+        "status": "Modules/SpaceCalculator/Status.md"
+      },
+      "relatedADR": [
+        "ADR-001",
+        "ADR-004"
+      ]
+    },
+    {
+      "name": "CommandSystem",
+      "category": "Infrastructure",
+      "status": "Stabilizing",
+      "progress": 70,
+      "priority": "Medium",
+      "architectureRole": "unknown",
+      "dependencies": [
+        "MathEngine",
+        "GeometryKernel"
+      ],
+      "documents": {
+        "design": "Modules/CommandSystem/Design.md",
+        "development": "Modules/CommandSystem/Development.md",
+        "status": "Modules/CommandSystem/Status.md"
+      },
+      "relatedADR": [
+        "ADR-003",
+        "ADR-006"
+      ]
+    },
+    {
+      "name": "DocumentAndExport",
+      "category": "Infrastructure",
+      "status": "Stabilizing",
+      "progress": 60,
+      "priority": "Medium",
+      "architectureRole": "unknown",
+      "dependencies": [
+        "MathEngine"
+      ],
+      "documents": {
+        "design": "Modules/DocumentAndExport/Design.md",
+        "development": "Modules/DocumentAndExport/Development.md",
+        "status": "Modules/DocumentAndExport/Status.md"
+      },
+      "relatedADR": [
+        "ADR-003"
+      ]
+    },
+    {
+      "name": "WorkspaceInfrastructure",
+      "category": "Infrastructure",
+      "status": "Stabilizing",
+      "progress": 65,
+      "priority": "Medium",
+      "architectureRole": "unknown",
+      "dependencies": [
+        "MathEngine",
+        "GeometryKernel",
+        "SamplingEngine",
+        "MathInput",
+        "DocumentAndExport",
+        "CommandSystem"
+      ],
+      "documents": {
+        "design": "Modules/WorkspaceInfrastructure/Design.md",
+        "development": "Modules/WorkspaceInfrastructure/Development.md",
+        "status": "Modules/WorkspaceInfrastructure/Status.md"
+      },
+      "relatedADR": [
+        "ADR-002"
+      ]
+    },
+    {
+      "name": "MathInput",
+      "category": "Input",
+      "status": "Stabilizing",
+      "progress": 65,
+      "priority": "Medium",
+      "architectureRole": "unknown",
+      "dependencies": [
+        "MathEngine",
+        "CommandSystem"
+      ],
+      "documents": {
+        "design": "Modules/MathInput/Design.md",
+        "development": "Modules/MathInput/Development.md",
+        "status": "Modules/MathInput/Status.md"
+      },
+      "relatedADR": []
+    },
+    {
+      "name": "HomeAndTheme",
+      "category": "UI",
+      "status": "Completed",
+      "progress": 90,
+      "priority": "Medium",
+      "architectureRole": "unknown",
+      "dependencies": [
+        "DocumentAndExport",
+        "WorkspaceInfrastructure"
+      ],
+      "documents": {
+        "design": "Modules/HomeAndTheme/Design.md",
+        "development": "Modules/HomeAndTheme/Development.md",
+        "status": "Modules/HomeAndTheme/Status.md"
+      },
+      "relatedADR": []
+    },
+    {
+      "name": "OpenMathInk",
+      "category": "Ecosystem",
+      "status": "Stabilizing",
+      "progress": 40,
+      "priority": "Low",
+      "architectureRole": "unknown",
+      "dependencies": [
+        "MathInput",
+        "DocumentAndExport"
+      ],
+      "documents": {
+        "design": "Modules/OpenMathInk/Design.md",
+        "development": "Modules/OpenMathInk/Development.md",
+        "status": "Modules/OpenMathInk/Status.md"
+      },
+      "relatedADR": []
+    },
+    {
+      "name": "ArtisticModeling",
+      "category": "Extension",
+      "status": "Implementing",
+      "progress": 15,
+      "priority": "Low",
+      "architectureRole": "consumer",
+      "dependencies": [
+        "MathEngine",
+        "GeometryKernel",
+        "SamplingEngine",
+        "SurfaceRuntime"
+      ],
+      "documents": {
+        "design": "Modules/ArtisticModeling/Design.md",
+        "development": "Modules/ArtisticModeling/Development.md",
+        "status": "Modules/ArtisticModeling/Status.md"
+      },
+      "relatedADR": []
+    }
+  ],
+  "developmentNodes": [
+    {
+      "id": "PlaneCalculator",
+      "title": "Plane Calculator",
+      "module": "PlaneCalculator",
+      "category": "Calculator",
+      "priority": "High",
+      "architectureRole": "consumer",
+      "currentVersion": null,
+      "status": "Stabilizing",
+      "progress": 70,
+      "versions": [],
+      "dependencies": [
+        "MathEngine",
+        "GeometryKernel",
+        "SamplingEngine",
+        "CommandSystem",
+        "WorkspaceInfrastructure"
+      ],
+      "documents": {
+        "design": "Modules/PlaneCalculator/Design.md",
+        "development": "Modules/PlaneCalculator/Development.md",
+        "status": "Modules/PlaneCalculator/Status.md"
+      },
+      "relatedADR": [
+        "ADR-001",
+        "ADR-002",
+        "ADR-005"
+      ]
+    },
+    {
+      "id": "GeometryKernel",
+      "title": "Geometry Kernel",
+      "module": "GeometryKernel",
+      "category": "Core Computation",
+      "priority": "High",
+      "architectureRole": "foundation",
+      "currentVersion": null,
+      "status": "Implementing",
+      "progress": 45,
+      "versions": [],
+      "dependencies": [
+        "MathEngine"
+      ],
+      "documents": {
+        "design": "Modules/GeometryKernel/Design.md",
+        "development": "Modules/GeometryKernel/Development.md",
+        "status": "Modules/GeometryKernel/Status.md"
+      },
+      "relatedADR": [
+        "ADR-001",
+        "ADR-002",
+        "ADR-005",
+        "ADR-006"
+      ]
+    },
+    {
+      "id": "MathEngine",
+      "title": "Math Engine",
+      "module": "MathEngine",
+      "category": "Core Computation",
+      "priority": "High",
+      "architectureRole": "foundation",
+      "currentVersion": null,
+      "status": "Stabilizing",
+      "progress": 75,
+      "versions": [],
+      "dependencies": [],
+      "documents": {
+        "design": "Modules/MathEngine/Design.md",
+        "development": "Modules/MathEngine/Development.md",
+        "status": "Modules/MathEngine/Status.md"
+      },
+      "relatedADR": [
+        "ADR-001",
+        "ADR-002",
+        "ADR-005",
+        "ADR-006"
+      ]
+    },
+    {
+      "id": "SamplingEngine",
+      "title": "Sampling Engine",
+      "module": "SamplingEngine",
+      "category": "Core Computation",
+      "priority": "High",
+      "architectureRole": "foundation",
+      "currentVersion": null,
+      "status": "Implementing",
+      "progress": 40,
+      "versions": [],
+      "dependencies": [
+        "MathEngine",
+        "GeometryKernel"
+      ],
+      "documents": {
+        "design": "Modules/SamplingEngine/Design.md",
+        "development": "Modules/SamplingEngine/Development.md",
+        "status": "Modules/SamplingEngine/Status.md"
+      },
+      "relatedADR": [
+        "ADR-002",
+        "ADR-005",
+        "ADR-006"
+      ]
+    },
+    {
+      "id": "SurfaceRuntime",
+      "title": "Surface Runtime",
+      "module": "SurfaceRuntime",
+      "category": "Rendering",
+      "priority": "High",
+      "architectureRole": "foundation",
+      "currentVersion": "V3",
+      "status": "Implementing",
+      "progress": 35,
+      "versions": [
+        {
+          "version": "V1",
+          "status": "Deprecated",
+          "progress": 100
+        },
+        {
+          "version": "V2",
+          "status": "Deprecated",
+          "progress": 100
+        },
+        {
+          "version": "V3",
+          "status": "Implementing",
+          "progress": 35
+        }
+      ],
+      "dependencies": [
+        "GeometryKernel",
+        "SamplingEngine",
+        "MathEngine"
+      ],
+      "documents": {
+        "design": "Modules/SurfaceRuntime/Design.md",
+        "development": "Modules/SurfaceRuntime/Development.md",
+        "status": "Modules/SurfaceRuntime/Status.md"
+      },
+      "relatedADR": [
+        "ADR-002",
+        "ADR-004",
+        "ADR-005"
+      ]
+    },
+    {
+      "id": "Notebook",
+      "title": "Notebook",
+      "module": "Notebook",
+      "category": "Calculator",
+      "priority": "Medium",
+      "architectureRole": "consumer",
+      "currentVersion": null,
+      "status": "Designed",
+      "progress": 15,
+      "versions": [],
+      "dependencies": [
+        "WorkspaceInfrastructure",
+        "MathEngine",
+        "DocumentAndExport",
+        "CommandSystem"
+      ],
+      "documents": {
+        "design": "Modules/Notebook/Design.md",
+        "development": "Modules/Notebook/Development.md",
+        "status": "Modules/Notebook/Status.md"
+      },
+      "relatedADR": [
+        "ADR-001",
+        "ADR-003"
+      ]
+    },
+    {
+      "id": "SpaceCalculator",
+      "title": "Space Calculator",
+      "module": "SpaceCalculator",
+      "category": "Calculator",
+      "priority": "Medium",
+      "architectureRole": "consumer",
+      "currentVersion": null,
+      "status": "Implementing",
+      "progress": 25,
+      "versions": [],
+      "dependencies": [
+        "MathEngine",
+        "GeometryKernel",
+        "SamplingEngine",
+        "SurfaceRuntime",
+        "WorkspaceInfrastructure"
+      ],
+      "documents": {
+        "design": "Modules/SpaceCalculator/Design.md",
+        "development": "Modules/SpaceCalculator/Development.md",
+        "status": "Modules/SpaceCalculator/Status.md"
+      },
+      "relatedADR": [
+        "ADR-001",
+        "ADR-004"
+      ]
+    },
+    {
+      "id": "CommandSystem",
+      "title": "Command System",
+      "module": "CommandSystem",
+      "category": "Infrastructure",
+      "priority": "Medium",
+      "architectureRole": "unknown",
+      "currentVersion": null,
+      "status": "Stabilizing",
+      "progress": 70,
+      "versions": [],
+      "dependencies": [
+        "MathEngine",
+        "GeometryKernel"
+      ],
+      "documents": {
+        "design": "Modules/CommandSystem/Design.md",
+        "development": "Modules/CommandSystem/Development.md",
+        "status": "Modules/CommandSystem/Status.md"
+      },
+      "relatedADR": [
+        "ADR-003",
+        "ADR-006"
+      ]
+    },
+    {
+      "id": "DocumentAndExport",
+      "title": "Document And Export",
+      "module": "DocumentAndExport",
+      "category": "Infrastructure",
+      "priority": "Medium",
+      "architectureRole": "unknown",
+      "currentVersion": null,
+      "status": "Stabilizing",
+      "progress": 60,
+      "versions": [],
+      "dependencies": [
+        "MathEngine"
+      ],
+      "documents": {
+        "design": "Modules/DocumentAndExport/Design.md",
+        "development": "Modules/DocumentAndExport/Development.md",
+        "status": "Modules/DocumentAndExport/Status.md"
+      },
+      "relatedADR": [
+        "ADR-003"
+      ]
+    },
+    {
+      "id": "WorkspaceInfrastructure",
+      "title": "Workspace Infrastructure",
+      "module": "WorkspaceInfrastructure",
+      "category": "Infrastructure",
+      "priority": "Medium",
+      "architectureRole": "unknown",
+      "currentVersion": null,
+      "status": "Stabilizing",
+      "progress": 65,
+      "versions": [],
+      "dependencies": [
+        "MathEngine",
+        "GeometryKernel",
+        "SamplingEngine",
+        "MathInput",
+        "DocumentAndExport",
+        "CommandSystem"
+      ],
+      "documents": {
+        "design": "Modules/WorkspaceInfrastructure/Design.md",
+        "development": "Modules/WorkspaceInfrastructure/Development.md",
+        "status": "Modules/WorkspaceInfrastructure/Status.md"
+      },
+      "relatedADR": [
+        "ADR-002"
+      ]
+    },
+    {
+      "id": "MathInput",
+      "title": "Math Input",
+      "module": "MathInput",
+      "category": "Input",
+      "priority": "Medium",
+      "architectureRole": "unknown",
+      "currentVersion": null,
+      "status": "Stabilizing",
+      "progress": 65,
+      "versions": [],
+      "dependencies": [
+        "MathEngine",
+        "CommandSystem"
+      ],
+      "documents": {
+        "design": "Modules/MathInput/Design.md",
+        "development": "Modules/MathInput/Development.md",
+        "status": "Modules/MathInput/Status.md"
+      },
+      "relatedADR": []
+    },
+    {
+      "id": "HomeAndTheme",
+      "title": "Home And Theme",
+      "module": "HomeAndTheme",
+      "category": "UI",
+      "priority": "Medium",
+      "architectureRole": "unknown",
+      "currentVersion": null,
+      "status": "Completed",
+      "progress": 90,
+      "versions": [],
+      "dependencies": [
+        "DocumentAndExport",
+        "WorkspaceInfrastructure"
+      ],
+      "documents": {
+        "design": "Modules/HomeAndTheme/Design.md",
+        "development": "Modules/HomeAndTheme/Development.md",
+        "status": "Modules/HomeAndTheme/Status.md"
+      },
+      "relatedADR": []
+    },
+    {
+      "id": "OpenMathInk",
+      "title": "OpenMathInk",
+      "module": "OpenMathInk",
+      "category": "Ecosystem",
+      "priority": "Low",
+      "architectureRole": "unknown",
+      "currentVersion": null,
+      "status": "Stabilizing",
+      "progress": 40,
+      "versions": [],
+      "dependencies": [
+        "MathInput",
+        "DocumentAndExport"
+      ],
+      "documents": {
+        "design": "Modules/OpenMathInk/Design.md",
+        "development": "Modules/OpenMathInk/Development.md",
+        "status": "Modules/OpenMathInk/Status.md"
+      },
+      "relatedADR": []
+    },
+    {
+      "id": "ArtisticModeling",
+      "title": "Artistic Modeling",
+      "module": "ArtisticModeling",
+      "category": "Extension",
+      "priority": "Low",
+      "architectureRole": "consumer",
+      "currentVersion": null,
+      "status": "Implementing",
+      "progress": 15,
+      "versions": [],
+      "dependencies": [
+        "MathEngine",
+        "GeometryKernel",
+        "SamplingEngine",
+        "SurfaceRuntime"
+      ],
+      "documents": {
+        "design": "Modules/ArtisticModeling/Design.md",
+        "development": "Modules/ArtisticModeling/Development.md",
+        "status": "Modules/ArtisticModeling/Status.md"
+      },
+      "relatedADR": []
+    }
+  ],
+  "adrs": [
+    {
+      "id": "ADR-001",
+      "title": "ADR-001 — MathObject 与 ObjectKind 架构",
+      "status": "Adopted",
+      "modules": [
+        "MathEngine",
+        "GeometryKernel",
+        "Notebook",
+        "PlaneCalculator",
+        "SpaceCalculator"
+      ],
+      "decision": "1. 引入 `ObjectKind` 点分记号身份体系（`domain.subtype`），规划 38 种、12 域；内置类型保留类型化 Swift 构造器。",
+      "file": "Knowledge/DecisionRecords/ADR-001-MathObject-ObjectKind.md"
+    },
+    {
+      "id": "ADR-002",
+      "title": "ADR-002 — Expr 与 UI/渲染分离（数学定义是权威）",
+      "status": "Adopted",
+      "modules": [
+        "MathEngine",
+        "GeometryKernel",
+        "SamplingEngine",
+        "SurfaceRuntime",
+        "PlaneCalculator",
+        "WorkspaceInfrastructure"
+      ],
+      "decision": "1. 精确与符号 `Expr` 是数学值的唯一权威表示；数值求值是显式请求后的派生结果。",
+      "file": "Knowledge/DecisionRecords/ADR-002-Expr-UI-Separation.md"
+    },
+    {
+      "id": "ADR-003",
+      "title": "ADR-003 — Notebook Reference Model（组合层，非第二数学模型）",
+      "status": "Adopted",
+      "modules": [
+        "Notebook",
+        "DocumentAndExport",
+        "CommandSystem"
+      ],
+      "decision": "1. **Notebook 是组合层（composition layer），不是第二数学模型。**",
+      "file": "Knowledge/DecisionRecords/ADR-003-Notebook-Reference-Model.md"
+    },
+    {
+      "id": "ADR-004",
+      "title": "ADR-004 — Surface Runtime V3（3D 曲面运行时第三代）",
+      "status": "Adopted",
+      "modules": [
+        "SurfaceRuntime",
+        "SpaceCalculator"
+      ],
+      "decision": "1. **V3 是生产曲面运行时**：V3 coordinator 统一 surface sampling、progressive preview（粗→细）、cross-tick 采样复用（settled reuse）、mesh fragment LRU 缓存、revision fence 与 stale 结果抑制。",
+      "file": "Knowledge/DecisionRecords/ADR-004-Surface-Runtime-V3.md"
+    },
+    {
+      "id": "ADR-005",
+      "title": "ADR-005 — Sampling Architecture（策略 + 证据，无全局默认）",
+      "status": "Adopted",
+      "modules": [
+        "SamplingEngine",
+        "MathEngine",
+        "GeometryKernel",
+        "SurfaceRuntime",
+        "PlaneCalculator"
+      ],
+      "decision": "1. 采样是独立数学可靠性模块（`EMathicaSamplingEngine`），依赖 GeometryCore 求值接口与 MathCore 的窄 `ExpressionAnalysisProvider` 契约；不调用 `CASOperationDispatcher`/应用命令。",
+      "file": "Knowledge/DecisionRecords/ADR-005-Sampling-Architecture.md"
+    },
+    {
+      "id": "ADR-006",
+      "title": "ADR-006 — CAS 语义边界（Geometry 构建、MathCore 执行）",
+      "status": "Adopted",
+      "modules": [
+        "MathEngine",
+        "GeometryKernel",
+        "SamplingEngine",
+        "CommandSystem"
+      ],
+      "decision": "1. **几何包直接使用 MathCore `Expr`**：不引入第二 `GeometryExpression` 语言；坐标/方程/变换一律构造 `Expr` 树。",
+      "file": "Knowledge/DecisionRecords/ADR-006-CAS-Semantic-Boundary.md"
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "MathEngine",
+      "to": "PlaneCalculator"
+    },
+    {
+      "from": "GeometryKernel",
+      "to": "PlaneCalculator"
+    },
+    {
+      "from": "SamplingEngine",
+      "to": "PlaneCalculator"
+    },
+    {
+      "from": "CommandSystem",
+      "to": "PlaneCalculator"
+    },
+    {
+      "from": "WorkspaceInfrastructure",
+      "to": "PlaneCalculator"
+    },
+    {
+      "from": "MathEngine",
+      "to": "GeometryKernel"
+    },
+    {
+      "from": "MathEngine",
+      "to": "SamplingEngine"
+    },
+    {
+      "from": "GeometryKernel",
+      "to": "SamplingEngine"
+    },
+    {
+      "from": "GeometryKernel",
+      "to": "SurfaceRuntime"
+    },
+    {
+      "from": "SamplingEngine",
+      "to": "SurfaceRuntime"
+    },
+    {
+      "from": "MathEngine",
+      "to": "SurfaceRuntime"
+    },
+    {
+      "from": "WorkspaceInfrastructure",
+      "to": "Notebook"
+    },
+    {
+      "from": "MathEngine",
+      "to": "Notebook"
+    },
+    {
+      "from": "DocumentAndExport",
+      "to": "Notebook"
+    },
+    {
+      "from": "CommandSystem",
+      "to": "Notebook"
+    },
+    {
+      "from": "MathEngine",
+      "to": "SpaceCalculator"
+    },
+    {
+      "from": "GeometryKernel",
+      "to": "SpaceCalculator"
+    },
+    {
+      "from": "SamplingEngine",
+      "to": "SpaceCalculator"
+    },
+    {
+      "from": "SurfaceRuntime",
+      "to": "SpaceCalculator"
+    },
+    {
+      "from": "WorkspaceInfrastructure",
+      "to": "SpaceCalculator"
+    },
+    {
+      "from": "MathEngine",
+      "to": "CommandSystem"
+    },
+    {
+      "from": "GeometryKernel",
+      "to": "CommandSystem"
+    },
+    {
+      "from": "MathEngine",
+      "to": "DocumentAndExport"
+    },
+    {
+      "from": "MathEngine",
+      "to": "WorkspaceInfrastructure"
+    },
+    {
+      "from": "GeometryKernel",
+      "to": "WorkspaceInfrastructure"
+    },
+    {
+      "from": "SamplingEngine",
+      "to": "WorkspaceInfrastructure"
+    },
+    {
+      "from": "MathInput",
+      "to": "WorkspaceInfrastructure"
+    },
+    {
+      "from": "DocumentAndExport",
+      "to": "WorkspaceInfrastructure"
+    },
+    {
+      "from": "CommandSystem",
+      "to": "WorkspaceInfrastructure"
+    },
+    {
+      "from": "MathEngine",
+      "to": "MathInput"
+    },
+    {
+      "from": "CommandSystem",
+      "to": "MathInput"
+    },
+    {
+      "from": "DocumentAndExport",
+      "to": "HomeAndTheme"
+    },
+    {
+      "from": "WorkspaceInfrastructure",
+      "to": "HomeAndTheme"
+    },
+    {
+      "from": "MathInput",
+      "to": "OpenMathInk"
+    },
+    {
+      "from": "DocumentAndExport",
+      "to": "OpenMathInk"
+    },
+    {
+      "from": "MathEngine",
+      "to": "ArtisticModeling"
+    },
+    {
+      "from": "GeometryKernel",
+      "to": "ArtisticModeling"
+    },
+    {
+      "from": "SamplingEngine",
+      "to": "ArtisticModeling"
+    },
+    {
+      "from": "SurfaceRuntime",
+      "to": "ArtisticModeling"
+    }
+  ],
+  "activeTasks": [
+    {
+      "module": "PlaneCalculator",
+      "task": "Plane 稳定化与回归覆盖（Phase 2）",
+      "priority": "P0",
+      "status": "Active",
+      "note": "主开发模块；收敛多条采样路径、回归覆盖"
+    },
+    {
+      "module": "WorkspaceInfrastructure",
+      "task": "修复 WorkspaceKit PlaneGeometryStubs 导致的 11 个测试失败",
+      "priority": "P1",
+      "status": "Active",
+      "note": "IMPLEMENTATION_REGRESSION 类；改用真实 PlaneGeometryResolver"
+    },
+    {
+      "module": "",
+      "task": "文档治理与提交切分计划",
+      "priority": "P1",
+      "status": "Planned",
+      "note": "清理长生命周期文档，只保留当前真相"
+    },
+    {
+      "module": "PlaneCalculator",
+      "task": "函数命名双路径统一（Path 1 / Path 2）",
+      "priority": "P1",
+      "status": "Planned",
+      "note": "需统一到共享 nextFunctionName 顺序逻辑"
+    },
+    {
+      "module": "PlaneCalculator",
+      "task": "删除源对象依赖策略冻结（unlink vs deleteAffected）",
+      "priority": "P1",
+      "status": "Planned",
+      "note": "Plane v1.0 前冻结"
+    },
+    {
+      "module": "PlaneCalculator",
+      "task": "输入栏创建/编辑模式区分、提交错误可见性",
+      "priority": "P1",
+      "status": "Planned",
+      "note": "P1 UI 缺口"
+    },
+    {
+      "module": "MathInput",
+      "task": "macOS 键盘捕获层",
+      "priority": "P1",
+      "status": "Planned",
+      "note": "HardwareKeyboardCaptureView 目前 UIKit-only"
+    },
+    {
+      "module": "GeometryKernel",
+      "task": "GeometryKernel Phase 1C 常见语义对象",
+      "priority": "P1",
+      "status": "Planned",
+      "note": "点/线/圆/圆锥/曲面等，分有界批次"
+    },
+    {
+      "module": "GeometryKernel",
+      "task": "GeometryKernel Phase 1D 工件与依赖 DAG",
+      "priority": "P1",
+      "status": "Planned",
+      "note": "GeometryArtifact、依赖图、事务/修订模型"
+    },
+    {
+      "module": "GeometryKernel",
+      "task": "GeometryKernel Phase 1E 文档/命令边界 spike",
+      "priority": "P1",
+      "status": "Planned",
+      "note": "中性工件信封 + 适配器原型"
+    },
+    {
+      "module": "MathEngine",
+      "task": "Math Analysis 契约实现（Phase 1.5）",
+      "priority": "P1",
+      "status": "Planned",
+      "note": "ExpressionAnalysisProvider 适配现有 MathCore 能力"
+    },
+    {
+      "module": "SamplingEngine",
+      "task": "2D 采样资产从 MathCore 提取（Phase 2A）",
+      "priority": "P1",
+      "status": "Planned",
+      "note": "history-preserving 文件移动，不复制算法体"
+    },
+    {
+      "module": "PlaneCalculator",
+      "task": "PlaneRenderScene 迁移 Phase 1 起",
+      "priority": "P1",
+      "status": "Planned",
+      "note": "适配器双轨 → Canvas → PNG/SVG → 动画帧"
+    },
+    {
+      "module": "DocumentAndExport",
+      "task": "PNG/SVG 导出渲染器与 App 侧服务解耦",
+      "priority": "P1",
+      "status": "Active",
+      "note": "当前由 app 侧 PlaneExportAdapter 桥接"
+    },
+    {
+      "module": "MathInput",
+      "task": "真实 SwiftUI 数学键盘 surface",
+      "priority": "P1",
+      "status": "Planned",
+      "note": "MathInputUI 目前是占位 target"
+    },
+    {
+      "module": "SpaceCalculator",
+      "task": "Solid（3D）计算器深化",
+      "priority": "P2",
+      "status": "Planned",
+      "note": "依赖 Geometry/Sampling/Rendering 契约就绪"
+    },
+    {
+      "module": "ArtisticModeling",
+      "task": "Artistic Sampling（Phase 4）",
+      "priority": "P2",
+      "status": "Planned",
+      "note": "前置：Phase 2 生产门 + Phase 3 标准渲染通过"
+    },
+    {
+      "module": "Notebook",
+      "task": "Notebook 集成（Phase 5）",
+      "priority": "P2",
+      "status": "Active",
+      "note": "NotebookCore 包与 UnifiedCanvas 架构实现中"
+    },
+    {
+      "module": "DocumentAndExport",
+      "task": "Notebook → PDF/DOCX/Markdown 导出（Export-Document-4）",
+      "priority": "P2",
+      "status": "Planned",
+      "note": ""
+    },
+    {
+      "module": "OpenMathInk",
+      "task": "OpenMathInk Collector：ZIP 导出 / macOS 适配 / 质量评估",
+      "priority": "P2",
+      "status": "Planned",
+      "note": ""
+    },
+    {
+      "module": "OpenMathInk",
+      "task": "OpenMathInk Dataset 格式设计与采集启动",
+      "priority": "P2",
+      "status": "Planned",
+      "note": "当前仅仓库初始化"
+    }
+  ],
+  "blocked": [
+    {
+      "module": "SpaceCalculator",
+      "reason": "Solid 深化与 SurfaceRuntime 统一采样依赖 SamplingEngine Phase 2 生产门与 GeometryCore 契约"
+    },
+    {
+      "module": "ArtisticModeling",
+      "reason": "Artistic Sampling 依赖采样生产门与标准渲染（数学门之后另立）"
+    },
+    {
+      "module": "PlaneCalculator",
+      "reason": "legacy sampler 移除依赖 parity 证据与统一采样路径收敛"
+    }
+  ],
+  "knownIssues": [
+    {
+      "section": "PlaneCalculator / WorkspaceInfrastructure",
+      "columns": [
+        "问题",
+        "优先级",
+        "来源",
+        "状态"
+      ],
+      "rows": [
+        {
+          "问题": "WorkspaceKit 测试上下文用 `PlaneGeometryStubs`（空解析器）替代真实 `PlaneGeometryResolver`，导致 11 个 `PlaneGeometryDependencyTests` 失败（IMPLEMENTATION_REGRESSION）",
+          "优先级": "P1",
+          "来源": "PlaneKnownIssues.md (2026-06-16)",
+          "状态": "未确认修复"
+        },
+        {
+          "问题": "函数命名双路径：Path 1（WorkspaceState 计数 +1，95% 使用）与 Path 2（nextFunctionName）不一致，导数占用编号导致 `f1, f_1', f4` 跳号",
+          "优先级": "P1",
+          "来源": "PlaneCurrentStatus.md",
+          "状态": "未确认修复"
+        },
+        {
+          "问题": "删除源对象依赖策略未冻结（unlink vs deleteAffected 双策略、三个删除入口行为略异）",
+          "优先级": "P1",
+          "来源": "PlaneCurrentStatus.md",
+          "状态": "未确认修复"
+        },
+        {
+          "问题": "输入栏创建/编辑模式不可区分、提交错误不可见（lastErrorMessage 无 banner）",
+          "优先级": "P1",
+          "来源": "PlaneCurrentStatus.md",
+          "状态": "未确认修复"
+        },
+        {
+          "问题": "macOS 硬件键盘捕获缺失（UIKit-only）",
+          "优先级": "P1",
+          "来源": "PlaneCurrentStatus.md",
+          "状态": "未确认修复"
+        },
+        {
+          "问题": "紧凑窗口键盘 216pt 主导、冗余玻璃层",
+          "优先级": "P2",
+          "来源": "PlaneKnownIssues.md",
+          "状态": "未确认修复"
+        },
+        {
+          "问题": "`isCounterClockwise` 数值不稳定（近共线弧点可能选错 sweep 方向）",
+          "优先级": "P2",
+          "来源": "PlaneKnownIssues.md",
+          "状态": "未确认修复"
+        }
+      ]
+    },
+    {
+      "section": "SamplingEngine",
+      "columns": [
+        "问题",
+        "优先级",
+        "来源",
+        "状态"
+      ],
+      "rows": [
+        {
+          "问题": "`CurveSampleResult` 是有序样本列表而非分段曲线拓扑，无法自身证明整条曲线",
+          "优先级": "—",
+          "来源": "Phase6_5SamplingReliability.md",
+          "状态": "已记录为已知限制"
+        },
+        {
+          "问题": "`sin(100x)` 8 样本预算 → Warning/conditional；`tan(x)` 奇异性不可静默标记 validated；`sqrt(x²-y²)` 无效区域不虚构",
+          "优先级": "—",
+          "来源": "Phase6_5SamplingReliability.md",
+          "状态": "审计结论，修复策略未定"
+        },
+        {
+          "问题": "2D 采样资产仍在 MathCore 单 target 内，未提取到 SamplingEngine（Phase 2A 待做）",
+          "优先级": "—",
+          "来源": "GeometryKernel/Architecture.md",
+          "状态": "规划中"
+        },
+        {
+          "问题": "无全局默认采样策略（证据不足），Plane 存在多条采样路径待收敛",
+          "优先级": "—",
+          "来源": "plot-sampling 冻结文档",
+          "状态": "规划中"
+        }
+      ]
+    },
+    {
+      "section": "文档与工程一致性",
+      "columns": [
+        "问题",
+        "优先级",
+        "来源",
+        "状态"
+      ],
+      "rows": [
+        {
+          "问题": "`EMathicaWorkspaceKit` README 列 4 个依赖，Package.swift 实际声明 9 个（含 GeometryCore、SamplingEngine、CommandKit、FormulaDisplayKit、FormulaKeyboardKit）",
+          "优先级": "—",
+          "来源": "包 README vs Package.swift",
+          "状态": "文档未同步"
+        },
+        {
+          "问题": "`EMathicaMathCore` README 所列子模块（SamplingCore/SemanticCore/SpaceMathCore/Viewport）与磁盘 Sources 目录不完全一致",
+          "优先级": "—",
+          "来源": "包 README vs 磁盘",
+          "状态": "文档未同步"
+        },
+        {
+          "问题": "`EMathicaMathInputUI` 是占位 target（仅 Placeholder.swift），无真实 SwiftUI 键盘 surface",
+          "优先级": "—",
+          "来源": "MathInputKit README",
+          "状态": "已知占位"
+        },
+        {
+          "问题": "`Documentation/3DGeometryKernel/*` 已被 `Documentation/GeometryKernel/*` 取代，但文件仍在（历史证据）",
+          "优先级": "—",
+          "来源": "架构文档",
+          "状态": "保留，勿当权威"
+        },
+        {
+          "问题": "顶层 `Documentation/` 存在旧目录（Architecture/Archive/Design/GeometryKernel/3DGeometryKernel）与新的 Modules/Knowledge/AI 结构并存",
+          "优先级": "—",
+          "来源": "本审计",
+          "状态": "重复记录见 AuditReport，勿删除"
+        }
+      ]
+    },
+    {
+      "section": "结构性问题（设计缺陷，非一次性 Bug）",
+      "columns": [
+        "问题",
+        "说明"
+      ],
+      "rows": [
+        {
+          "问题": "`GraphCommandBackend` 直接拥有 `GraphIntentSampler2D`",
+          "说明": "CommandKit 不应拥有采样实现；规划移入集成包"
+        },
+        {
+          "问题": "`CreatedObject` 字符串元数据不能无损编码类型化几何记录",
+          "说明": "规划增加 versioned neutral artifact envelope"
+        },
+        {
+          "问题": "`MathObject` 混合数学/文档/表现状态；`GeometryDefinition` 混合 2D 锚点与数值 3D 视图值",
+          "说明": "规划迁移为类型化版本化工件"
+        },
+        {
+          "问题": "全局 `DependencyGraph` 是空占位；Plane 用 switch 扫描依赖",
+          "说明": "规划在 GeometryCore 实现真实 typed DAG"
+        },
+        {
+          "问题": "Space `WorldPoint3D`/`Vector3D` 数值视图类型与符号 GeometryCore 类型存在名称冲突风险",
+          "说明": "规划兼容性改名窗口"
+        }
+      ]
+    }
+  ]
+}

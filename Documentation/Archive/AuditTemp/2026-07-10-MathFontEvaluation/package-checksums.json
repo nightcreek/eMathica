@@ -1,0 +1,14 @@
+{
+  "xits.zip": {
+    "sha256": "9f7d6711ba0892936a78399777e8656b03ef6001ab0d8493758e4727bebdd4cd",
+    "size_bytes": 974672
+  },
+  "euler-math.zip": {
+    "sha256": "c1514d6b93c6dc64d3853e9557e8b4c6dd85b7aab321a3237a50901734dca400",
+    "size_bytes": 1884578
+  },
+  "Asana-Math.zip": {
+    "sha256": "eda6ac7c8100e38edee6078856f5ada08b99b46de52067f0df29e865127c5aa4",
+    "size_bytes": 865740
+  }
+}

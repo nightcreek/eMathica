@@ -1,0 +1,61 @@
+{
+  "repositories": {
+    "eMathica-Hub": {
+      "remote": "git@github.com:nightcreek/eMathica.git",
+      "aggregate_workspace_path": "eMathica-Hub"
+    },
+    "eMathica-Core": {
+      "remote": "git@github.com:nightcreek/eMathica-Core.git",
+      "aggregate_workspace_path": "eMathica"
+    },
+    "SharedLibraries": {
+      "remote": "git@github.com:nightcreek/SharedLibraries.git",
+      "aggregate_workspace_path": "SharedLibraries"
+    },
+    "OpenMathInkCollector": {
+      "remote": "git@github.com:nightcreek/OpenMathInk-Collector.git",
+      "aggregate_workspace_path": "OpenMathInkCollector"
+    },
+    "OpenMathInkDataset": {
+      "remote": "git@github.com:nightcreek/OpenMathInk-Dataset.git",
+      "aggregate_workspace_path": "OpenMathInkDataset"
+    }
+  },
+  "module_paths": {
+    "SharedLibraries": {
+      "EMathicaMathCore": ["MathEngine"],
+      "EMathicaGeometryCore": ["GeometryKernel"],
+      "EMathicaGeometrySolver": ["GeometryKernel"],
+      "EMathicaDependencyGraphKit": ["GeometryKernel"],
+      "EMathicaSamplingEngine": ["SamplingEngine"],
+      "EMathicaRenderingCore": ["SurfaceRuntime"],
+      "EMathicaSurfaceRenderingBridge": ["SurfaceRuntime"],
+      "EMathicaSurfaceRuntimeBenchmark": ["SurfaceRuntime"],
+      "EMathicaCommandKit": ["CommandSystem"],
+      "EMathicaDocumentKit": ["DocumentAndExport"],
+      "EMathicaExportKit": ["DocumentAndExport"],
+      "EMathicaMathInputKit": ["MathInput"],
+      "EMathicaFormulaDisplayKit": ["MathInput"],
+      "EMathicaFormulaKeyboardKit": ["MathInput"],
+      "EMathicaWorkspaceKit": ["WorkspaceInfrastructure"],
+      "EMathicaHomeFeature": ["HomeAndTheme"],
+      "EMathicaThemeKit": ["HomeAndTheme"],
+      "EMathicaNotebookCore": ["Notebook"],
+      "EMathicaNotebookBrushCanvasKit": ["Notebook"],
+      "EMathicaArtisticSampling": ["ArtisticModeling"],
+      "EMathicaMathematicalBrushKit": ["ArtisticModeling"],
+      "EMathicaModelingCore": ["ArtisticModeling"],
+      "EMathicaPlaneRenderCore": ["PlaneCalculator"]
+    },
+    "eMathica-Core": {
+      "eMathica/CalculatorModules/Plane": ["PlaneCalculator"],
+      "eMathica/CalculatorModules/Space": ["SpaceCalculator"],
+      "eMathica/CalculatorModules/Notebook": ["Notebook"]
+    },
+    "OpenMathInkCollector": {
+      ".": ["OpenMathInk"]
+    },
+    "OpenMathInkDataset": {},
+    "eMathica-Hub": {}
+  }
+}

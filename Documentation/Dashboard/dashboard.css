@@ -1,0 +1,275 @@
+/* eMathica Documentation Dashboard —— 轻量原生 CSS（无框架） */
+:root {
+  --bg: #f6f7f9;
+  --panel: #ffffff;
+  --border: #e2e6ec;
+  --text: #1d2733;
+  --muted: #6b7684;
+  --accent: #2f6fed;
+  --accent-soft: #e8f0fe;
+  --ok: #1e8e5a;
+  --warn: #b7791f;
+  --danger: #c0392b;
+  --radius: 10px;
+  --shadow: 0 1px 3px rgba(20, 30, 45, .08);
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+code { background: #eef1f5; border-radius: 4px; padding: 1px 5px; font-size: 12px; }
+.noscript { padding: 16px; background: #fff3cd; margin: 0; }
+
+/* ---------- Topbar ---------- */
+.topbar {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 14px 24px; background: var(--panel); border-bottom: 1px solid var(--border);
+  position: sticky; top: 0; z-index: 20;
+}
+.brand h1 { margin: 0; font-size: 20px; }
+.brand h1 span { color: var(--muted); font-weight: 400; font-size: 15px; }
+.subtitle { margin: 2px 0 0; color: var(--muted); font-size: 12px; }
+.searchbox { position: relative; width: 300px; }
+.searchbox input, .filters input {
+  width: 100%; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 13px;
+}
+.search-results {
+  position: absolute; top: 110%; left: 0; right: 0; background: var(--panel); border: 1px solid var(--border);
+  border-radius: 8px; box-shadow: var(--shadow); max-height: 320px; overflow: auto; z-index: 30;
+}
+.search-results .sr-item { padding: 8px 10px; border-bottom: 1px solid var(--border); cursor: pointer; }
+.search-results .sr-item:hover { background: var(--accent-soft); }
+.search-results .sr-kind { color: var(--muted); font-size: 11px; margin-right: 6px; }
+.hidden { display: none !important; }
+
+/* ---------- Tabs ---------- */
+.tabs {
+  display: flex; gap: 4px; padding: 10px 24px 0; background: var(--panel);
+  border-bottom: 1px solid var(--border); position: sticky; top: 69px; z-index: 10;
+}
+.tab {
+  border: none; background: none; padding: 8px 14px; cursor: pointer; font-size: 13px;
+  color: var(--muted); border-bottom: 2px solid transparent;
+}
+.tab:hover { color: var(--text); }
+.tab.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+
+/* ---------- Views ---------- */
+main { padding: 20px 24px 60px; max-width: 1180px; margin: 0 auto; }
+.view { display: none; }
+.view.active { display: block; }
+h2 { font-size: 17px; margin: 26px 0 10px; }
+
+/* ---------- 面板 / 过滤器 ---------- */
+.panel {
+  background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 14px 16px; box-shadow: var(--shadow);
+}
+.filters { display: flex; gap: 10px; align-items: center; margin: 6px 0 14px; flex-wrap: wrap; }
+.filters select, .filters input {
+  padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); font-size: 13px;
+}
+.status-badge, .priority-badge {
+  display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 999px; margin-right: 6px;
+}
+.s-Planned { background: #eceff3; color: #55606e; }
+.s-Designed { background: #e3ecfb; color: #1d4ed8; }
+.s-Implementing { background: #fdf1d8; color: #92600a; }
+.s-Testing { background: #d9f1f0; color: #0f766e; }
+.s-Stabilizing { background: #dcf3e5; color: #157347; }
+.s-Completed { background: #cdeeda; color: #0b5d33; }
+.s-Deprecated { background: #fbe0dd; color: #a93226; }
+.p-High { background: #fde3e0; color: #b03a2e; }
+.p-Medium { background: #eef1f5; color: #4b5563; }
+.p-Low { background: #eceff3; color: #6b7280; }
+
+/* ---------- Detail 通用（dl 列表） ---------- */
+.dl { display: grid; grid-template-columns: 110px 1fr; gap: 6px 14px; margin: 8px 0; }
+.dl dt { color: var(--muted); }
+.dsub { margin: 10px 0 4px; font-weight: 600; font-size: 12.5px; }
+
+/* ---------- Lists ---------- */
+.list { list-style: none; padding: 0; margin: 6px 0 0; }
+.list li {
+  background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+  padding: 10px 14px; margin-bottom: 8px; box-shadow: var(--shadow);
+}
+.list .li-title { font-weight: 600; }
+.list .li-meta { color: var(--muted); font-size: 12px; margin-top: 2px; }
+
+/* ---------- Tables ---------- */
+table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--border); font-size: 13px; vertical-align: top; }
+th { background: #f0f2f6; }
+tr:last-child td { border-bottom: none; }
+
+/* ---------- Footer ---------- */
+.footer {
+  padding: 14px 24px; color: var(--muted); font-size: 12px;
+  border-top: 1px solid var(--border); background: var(--panel);
+}
+
+/* ================================================================
+ * Knowledge Map（6.1D–H + 6.1.1 响应式自动布局）
+ * ================================================================ */
+.map-toolbar {
+  display: flex; align-items: center; justify-content: flex-end; gap: 14px;
+  flex-wrap: wrap; margin-bottom: 10px;
+}
+.km-summary { margin-right: auto; color: var(--muted); font-size: 13px; } /* 轻量 Summary，辅助信息 */
+.hint { color: var(--muted); font-size: 12px; }
+.legend { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; }
+.legend .lg { display: inline-flex; align-items: center; gap: 4px; }
+.legend .lg i { width: 22px; height: 8px; border-radius: 4px; display: inline-block; }
+
+/* 布局渲染失败的防御回退（6.2.1A） */
+.km-error { max-width: 440px; margin: 48px auto; text-align: center; }
+.km-error-title { font-weight: 700; color: var(--danger); }
+.km-error-msg { color: var(--muted); font-size: 12px; word-break: break-all; }
+
+/* 依赖语义 Legend（选中节点时显示，6.2 §7.5） */
+.dep-legend {
+  display: inline-flex; align-items: center; gap: 14px;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--panel);
+  padding: 4px 12px; font-size: 12px; color: var(--muted);
+}
+.dl-item { display: inline-flex; align-items: center; gap: 6px; }
+.dl-line { display: inline-block; width: 26px; height: 0; border-top-width: 2px; border-top-style: solid; }
+.dl-line.dl-dep { border-top-color: #5b7fd4; border-top-style: solid; }
+.dl-line.dl-dpt { border-top-color: #3f9d6b; border-top-style: dotted; border-top-width: 2.5px; }
+
+.map-wrap { display: flex; gap: 16px; align-items: flex-start; }
+.km-main { flex: 1; min-width: 0; }
+
+/* 知识图容器：尺寸由 JS 布局计算（内容驱动），水平居中 */
+.km { position: relative; margin: 0 auto; }
+.km-branch { position: relative; width: 100%; height: 100%; }
+
+/* 层级连接线层 */
+.km-lines, .km-dep {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  pointer-events: none; z-index: 0; overflow: visible;
+}
+
+/* 中心核心节点（eMathica，6.2.1 §3 + 6.2.1D：可点击恢复默认视图） */
+.km-core {
+  position: absolute; z-index: 2;
+  width: 190px; height: 76px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  background: var(--accent-soft); border: 2px solid var(--accent); border-radius: 14px;
+  box-shadow: 0 2px 10px rgba(47, 111, 237, .22);
+  text-align: center; cursor: pointer; font: inherit; padding: 0;
+}
+.km-core:hover { box-shadow: 0 2px 16px rgba(47, 111, 237, .34); }
+.km-core:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.km-core-name { font-size: 19px; font-weight: 800; color: var(--accent); letter-spacing: .5px; }
+.km-core-sub { font-size: 12px; color: var(--muted); }
+
+/* 分类分支标签（Branch / Group 标题；可点击折叠） */
+.km-cat-label {
+  position: absolute; z-index: 2;
+  border: 1px solid var(--border); background: var(--panel); border-radius: 999px;
+  padding: 5px 12px; cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 700;
+  color: var(--accent); white-space: nowrap; box-shadow: var(--shadow);
+}
+.km-cat-label:hover { border-color: var(--accent); }
+.km-cat-label:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* 开发节点（button，键盘可操作；绝对定位由 JS 计算） */
+.km-node {
+  position: absolute; z-index: 2;
+  width: 150px; text-align: center;
+  border: 2px solid var(--pc, #c6cfda); border-radius: 10px;
+  background: color-mix(in srgb, var(--pc, #c6cfda) 6%, #ffffff);
+  padding: 8px 10px 7px; cursor: pointer; font: inherit;
+}
+.km-node::before {
+  content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 5px;
+  border-radius: 8px 0 0 8px; background: var(--pc, #c6cfda);
+}
+.km-node-title { display: block; font-weight: 600; font-size: 13px; color: var(--text); }
+.km-node-signal { color: #64748b; font-weight: 600; } /* 6.2.1C：Foundation ◆ Signal（中性蓝灰，非红黄绿） */
+.node-role-tag {
+  display: inline-block; margin: 2px 0 4px; font-size: 11px; color: #64748b;
+  background: #eef2f6; border-radius: 999px; padding: 2px 8px;
+}
+.km-node-sub { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+.km-node:hover { box-shadow: var(--shadow); }
+.km-node:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.km-node.sel {
+  box-shadow: 0 0 0 3px var(--accent-soft), 0 2px 8px rgba(47, 111, 237, .35);
+  border-color: var(--accent);
+}
+.km-node.dim { opacity: .18; }
+
+/* 连接线：层级（中性实线）/ 依赖选中（6.2 §7.4：实线带箭头=Depends on，点线带箭头=Dependent） */
+.hier-cat { stroke: #c9d2dd; stroke-width: 1.4; fill: none; }
+.hier-node { stroke: #d7dee7; stroke-width: 1.2; fill: none; }
+.dep-line { stroke: #5b7fd4; stroke-width: 1.6; fill: none; }           /* 低饱和实线 + 箭头 */
+.dpt-line { stroke: #3f9d6b; stroke-width: 1.6; fill: none; stroke-dasharray: 1.5 4; } /* 点线 + 箭头 */
+
+/* 详情面板 */
+.node-detail {
+  width: 340px; flex-shrink: 0; max-height: calc(100vh - 180px); overflow: auto;
+  background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 14px 16px; box-shadow: var(--shadow); position: sticky; top: 140px;
+}
+.node-detail h3 { margin: 0 0 8px; font-size: 16px; }
+.node-detail .muted { color: var(--muted); font-size: 12px; }
+.node-detail .sub { margin: 12px 0 4px; font-weight: 600; font-size: 13px; }
+.node-detail ul { margin: 4px 0; padding-left: 18px; }
+
+.versions { display: flex; flex-direction: column; gap: 4px; }
+.vrow {
+  display: flex; justify-content: space-between; align-items: center;
+  border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px;
+  cursor: pointer; font-size: 13px;
+}
+.vrow:hover { border-color: var(--accent); }
+.vrow.vcur { border-color: var(--ok); background: #eef9f2; }
+.vrow.vsel { outline: 2px solid var(--accent); }
+.v-name { font-weight: 600; }
+.v-meta { color: var(--muted); display: inline-flex; gap: 6px; align-items: center; }
+.v-cur-badge {
+  background: var(--ok); color: #fff; font-size: 10px; padding: 1px 6px; border-radius: 999px;
+}
+.vinfo { margin-top: 8px; font-size: 12px; color: var(--muted); background: #f4f6f9; border-radius: 8px; padding: 8px 10px; }
+
+/* ---------- Detail Panel 6.2：紧凑头 + 可折叠分组 ---------- */
+.node-meta { color: var(--muted); font-size: 13px; margin: 2px 0 4px; }
+.dsec { border: 1px solid var(--border); border-radius: 8px; margin-top: 8px; overflow: hidden; }
+.dsec-hdr {
+  width: 100%; display: flex; align-items: center; justify-content: space-between;
+  border: none; background: #f4f6f9; padding: 7px 10px; cursor: pointer;
+  font: inherit; font-size: 12.5px; font-weight: 700; color: var(--text); text-align: left;
+}
+.dsec-hdr:hover { background: #eef1f5; }
+.dsec-hdr:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.dsec-hdr-static {
+  display: flex; align-items: center; background: #f4f6f9; padding: 7px 10px;
+  font-size: 12.5px; font-weight: 700; color: var(--text);
+}
+.dsec-caret { color: var(--muted); font-size: 11px; }
+.dsec-body { padding: 8px 10px; }
+.dsec-body ul { margin: 4px 0; padding-left: 18px; }
+.dsec-body .dl { margin: 4px 0; }
+
+/* ---------- Issues & Decisions 内部子 Tab（6.2 §9.1） ---------- */
+.id-tabs { display: flex; gap: 4px; margin: 6px 0 14px; border-bottom: 1px solid var(--border); }
+.id-tab {
+  border: none; background: none; padding: 8px 14px; cursor: pointer; font-size: 13px;
+  color: var(--muted); border-bottom: 2px solid transparent;
+}
+.id-tab:hover { color: var(--text); }
+.id-tab.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+.id-pane { min-height: 120px; }
+
+@media (max-width: 860px) {
+  .map-wrap { flex-direction: column; }
+  .node-detail { width: auto; max-height: none; position: static; }
+}
