@@ -14,6 +14,8 @@
 | macOS 硬件键盘捕获缺失（UIKit-only） | P1 | PlaneCurrentStatus.md | 未确认修复 |
 | 紧凑窗口键盘 216pt 主导、冗余玻璃层 | P2 | PlaneKnownIssues.md | 未确认修复 |
 | `isCounterClockwise` 数值不稳定（近共线弧点可能选错 sweep 方向） | P2 | PlaneKnownIssues.md | 未确认修复 |
+| Plane Set Region 冷启动：iPad 打开 `x² + y² < 1` 约 2886 ms；打开后 pan / zoom 基本可用 | P1 | 2026-08-26 iPad 实机复测 | 未解决，待设备复测与阶段 trace |
+| MathInput 数字编辑：package 回归测试已通过，但现有公式数字编辑仍需 iPad 实机确认 | P1 | 2026-08-26 数字编辑回归追踪 | 设备验证未完成 |
 
 ## SamplingEngine
 
