@@ -879,7 +879,7 @@ extension SymbolicComputationEngine {
         return RationalRootSearch(root: nil)
     }
 
-    private func evaluatePolynomial(
+    func evaluatePolynomial(
         _ polynomial: [Int: ExactNumber], at value: ExactNumber, counter: inout WorkCounter
     ) throws -> ExactNumber {
         guard let degree = polynomial.keys.max() else { return Self.zero }

@@ -11,8 +11,9 @@ public struct PlanePiecewiseCurveSamplingConsumer: Sendable {
     }
 
     public func sample(using capability: SamplingEvaluationCapability,
-                       cancellation: SamplingCancellation = SamplingCancellation()) throws -> PiecewiseCurveSamplingContractResult {
-        try SamplingEngine().sample(request, using: capability, cancellation: cancellation)
+                       cancellation: SamplingCancellation = SamplingCancellation(),
+                       strategy: CurveSamplingStrategy = .historicalBounded) throws -> PiecewiseCurveSamplingContractResult {
+        try SamplingEngine(strategy: strategy).sample(request, using: capability, cancellation: cancellation)
     }
 
     @discardableResult

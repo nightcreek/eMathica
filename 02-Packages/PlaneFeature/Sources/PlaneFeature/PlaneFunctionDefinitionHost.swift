@@ -188,35 +188,47 @@ public struct PlaneFunctionDefinitionHost {
         layoutRequest: LayoutRequest,
         shortcutPolicy: AuthoringShortcutPolicy = .identifierPriority,
         initialSelection: AuthoringSelectionState? = nil,
-        externalSymbols: Set<DeclarationIdentity> = []
+        externalSymbols: Set<DeclarationIdentity> = [],
+        initialRegionNotationOnly: Bool = false
     ) throws {
         self.externalSymbols = externalSymbols
-        let interpretation: FormulaExpressionInterpretationResult?
-        switch projection.interpret(as: .expression, in: scope) {
-        case .expression(let current) where current.isCurrent(for: projection, in: scope):
-            interpretation = current
-        case .failure(_) where projection.content.isEmpty:
-            interpretation = nil
-        default:
-            throw PlaneFunctionDefinitionHostError.initialFormulaDoesNotInterpret
-        }
-
-        let definition: FunctionDefinition?
-        if let interpretation {
-            do {
-                definition = try FunctionDefinition(
-                    identity: functionIdentity,
-                    parameters: [FunctionDefinitionParameter(parameter)],
-                    output: interpretation.expression,
-                    condition: domainCondition,
-                    in: scope,
-                    allowedExternalSymbols: externalSymbols
-                )
-            } catch {
-                throw PlaneFunctionDefinitionHostError.initialFormulaDoesNotInterpret
-            }
+        // Already-admitted Plane regions use the Formula editor but must not
+        // create, restore, or overwrite a scalar FunctionDefinition.
+        let initialHistoryContent: AcceptedDefinitionHistoryContent
+        let initialSourceMap: FormulaSourceMap?
+        if initialRegionNotationOnly || projection.content.isEmpty {
+            initialHistoryContent = .empty
+            initialSourceMap = nil
         } else {
-            definition = nil
+            switch projection.interpret(as: .expression, in: scope) {
+            case .expression(let current) where current.isCurrent(for: projection, in: scope):
+                do {
+                    initialHistoryContent = .function(try FunctionDefinition(
+                        identity: functionIdentity, parameters: [FunctionDefinitionParameter(parameter)],
+                        output: current.expression, condition: domainCondition, in: scope, allowedExternalSymbols: externalSymbols
+                    ))
+                    initialSourceMap = current.sourceMap
+                } catch {
+                    throw PlaneFunctionDefinitionHostError.initialFormulaDoesNotInterpret
+                }
+            default:
+                guard let secondaryParameter,
+                      case .condition(let current) = projection.interpret(as: .condition, in: scope),
+                      current.isCurrent(for: projection, in: scope),
+                      case .comparison(.equal, let lhs, let rhs) = current.condition else {
+                    throw PlaneFunctionDefinitionHostError.initialFormulaDoesNotInterpret
+                }
+                do {
+                    initialHistoryContent = try Self.equationDefinition(
+                        lhs: lhs, rhs: rhs, parameter: FunctionDefinitionParameter(parameter),
+                        secondary: secondaryParameter, identity: functionIdentity, condition: domainCondition,
+                        scope: scope, externalSymbols: externalSymbols
+                    ).history
+                    initialSourceMap = current.sourceMap
+                } catch {
+                    throw PlaneFunctionDefinitionHostError.initialFormulaDoesNotInterpret
+                }
+            }
         }
 
         let selection = try Self.canonicalSelection(initialSelection, in: projection)
@@ -238,23 +250,14 @@ public struct PlaneFunctionDefinitionHost {
         self.parameter = FunctionDefinitionParameter(parameter)
         self.secondaryParameter = secondaryParameter
         self.functionIdentity = functionIdentity
-        self.candidateStatus = interpretation.map { _ in PlaneFunctionCandidateStatus.accepted } ?? .noDefinition
-        self.semanticAcceptanceBasis = SemanticAcceptanceBasis(
-            formulaBasis: interpretation?.basis ?? projection.basis,
-            scopeBasis: interpretation?.scopeBasis ?? scope.basis,
-            attemptRevision: interpretation.map { _ in UInt64(1) } ?? 0
+        self.candidateStatus = initialSourceMap == nil ? .noDefinition : .accepted
+        let acceptance = SemanticAcceptanceBasis(
+            formulaBasis: projection.basis, scopeBasis: scope.basis, attemptRevision: initialSourceMap == nil ? 0 : 1
         )
-        self.acceptedSource = interpretation.map { accepted in
-            AcceptedFunctionDefinitionSource(
-                acceptanceBasis: SemanticAcceptanceBasis(
-                    formulaBasis: accepted.basis,
-                    scopeBasis: accepted.scopeBasis,
-                    attemptRevision: 1
-                ),
-                sourceMap: accepted.sourceMap
-            )
+        self.semanticAcceptanceBasis = acceptance
+        self.acceptedSource = initialSourceMap.map {
+            AcceptedFunctionDefinitionSource(acceptanceBasis: acceptance, sourceMap: $0)
         }
-        let initialHistoryContent: AcceptedDefinitionHistoryContent = definition.map { .function($0) } ?? .empty
         self.definitionHistory = DocumentHistory(content: initialHistoryContent)
         let initialEntry = EditingHistoryEntry(
             formula: projection,
@@ -756,6 +759,41 @@ public struct PlaneFunctionDefinitionHost {
         return nil
     }
 
+    /// One classifier for both an edited equation and one reopened from a document.
+    private static func equationDefinition(
+        lhs: Expr, rhs: Expr, parameter: FunctionDefinitionParameter, secondary: Symbol,
+        identity: FunctionDefinitionIdentity, condition: Condition?, scope: SymbolScope,
+        externalSymbols: Set<DeclarationIdentity>
+    ) throws -> (history: AcceptedDefinitionHistoryContent, definition: FunctionDefinition) {
+        let yID = secondary.declarationIdentity
+        let xID = parameter.symbol.declarationIdentity
+        let lhsSymbols = try lhs.symbols(using: .firstStage)
+        let rhsSymbols = try rhs.symbols(using: .firstStage)
+        let output: Expr?
+        if lhs == .symbol(secondary), !rhsSymbols.contains(where: { $0.declarationIdentity == yID }) {
+            output = rhs
+        } else if rhs == .symbol(secondary), !lhsSymbols.contains(where: { $0.declarationIdentity == yID }) {
+            output = lhs
+        } else {
+            output = nil
+        }
+        if let output {
+            let definition = try FunctionDefinition(identity: identity, parameters: [parameter], output: output,
+                condition: condition, in: scope, allowedExternalSymbols: externalSymbols)
+            return (.function(definition), definition)
+        }
+        if let foreign = (lhsSymbols + rhsSymbols).first(where: {
+            $0.declarationIdentity != xID && $0.declarationIdentity != yID && !externalSymbols.contains($0.declarationIdentity)
+        }) {
+            throw FunctionDefinitionError.unsupportedExternalSymbol(foreign.name)
+        }
+        let implicit = Expr.binary(.subtract, lhs, rhs)
+        try scope.validate(implicit, using: .firstStage)
+        let placeholder = try FunctionDefinition(identity: identity, parameters: [parameter],
+            output: .number(try ExactNumber(numerator: 0)), condition: nil, in: scope)
+        return (.implicit(implicit), placeholder)
+    }
+
     private mutating func resolveEquationCondition(
         formula: Formula,
         candidate: PendingSemanticCandidate,
@@ -799,93 +837,12 @@ public struct PlaneFunctionDefinitionHost {
                 return retainedResolution(for: candidate, basis: basis, layout: layout)
             }
 
-            let yIdentity = secondaryParameter.declarationIdentity
-            let xIdentity = parameter.symbol.declarationIdentity
-            let lhsSymbols: [Symbol]
-            let rhsSymbols: [Symbol]
+            let resolved: (history: AcceptedDefinitionHistoryContent, definition: FunctionDefinition)
             do {
-                lhsSymbols = try lhs.symbols(using: .firstStage)
-                rhsSymbols = try rhs.symbols(using: .firstStage)
-            } catch {
-                semanticAcceptanceBasis = basis
-                candidateStatus = .conditionWhereExpressionRequired
-                return .rejectedFormulaEdit(.unsupported("Equation symbol analysis failed"))
-            }
-
-            let explicitOutput: Expr?
-            if lhs == .symbol(secondaryParameter), !rhsSymbols.contains(where: { $0.declarationIdentity == yIdentity }) {
-                explicitOutput = rhs
-            } else if rhs == .symbol(secondaryParameter), !lhsSymbols.contains(where: { $0.declarationIdentity == yIdentity }) {
-                explicitOutput = lhs
-            } else {
-                explicitOutput = nil
-            }
-
-            if let explicitOutput {
-                let definition: FunctionDefinition
-                do {
-                    definition = try FunctionDefinition(
-                        identity: functionIdentity,
-                        parameters: [parameter],
-                        output: explicitOutput,
-                        condition: acceptedFunctionDefinition?.condition,
-                        in: scope,
-                        allowedExternalSymbols: externalSymbols
-                    )
-                } catch let error as FunctionDefinitionError {
-                    semanticAcceptanceBasis = basis
-                    candidateStatus = .definitionRejected(error)
-                    return retainedResolution(for: candidate, basis: basis, layout: layout)
-                } catch {
-                    return .rejectedFormulaEdit(.unsupported("FunctionDefinition validation failed"))
-                }
-                do {
-                    _ = try definitionHistory.commit(.function(definition), basedOn: candidate.definitionRevision)
-                } catch {
-                    return .stale(.functionDefinitionRevision)
-                }
-                semanticAcceptanceBasis = basis
-                candidateStatus = .accepted
-                acceptedSource = AcceptedFunctionDefinitionSource(
-                    acceptanceBasis: basis,
-                    sourceMap: interpretation.sourceMap
-                )
-                editingHistory[editingHistoryIndex].historyContent = definitionHistory.current.content
-                editingHistory[editingHistoryIndex].acceptedSource = acceptedSource
-                editingHistory[editingHistoryIndex].candidateStatus = .accepted
-                guard let committed = acceptedFunctionDefinition,
-                      let committedBasis = functionDefinitionBasis else { return .ignored }
-                return .definitionAccepted(
-                    definition: committed,
-                    definitionBasis: committedBasis,
-                    acceptanceBasis: basis,
-                    mapping: candidate.mapping,
-                    layout: layout
-                )
-            }
-
-            // General implicit equation F(x, y) = lhs - rhs = 0
-            let allSymbols = lhsSymbols + rhsSymbols
-            if let foreign = allSymbols.first(where: {
-                $0.declarationIdentity != xIdentity
-                    && $0.declarationIdentity != yIdentity
-                    && !externalSymbols.contains($0.declarationIdentity)
-            }) {
-                semanticAcceptanceBasis = basis
-                candidateStatus = .definitionRejected(.unsupportedExternalSymbol(foreign.name))
-                return retainedResolution(for: candidate, basis: basis, layout: layout)
-            }
-
-            let implicitExpr = Expr.binary(.subtract, lhs, rhs)
-            let placeholderDefinition: FunctionDefinition
-            do {
-                try scope.validate(implicitExpr, using: .firstStage)
-                placeholderDefinition = try FunctionDefinition(
-                    identity: functionIdentity,
-                    parameters: [parameter],
-                    output: .number(try ExactNumber(numerator: 0)),
-                    condition: nil,
-                    in: scope
+                resolved = try Self.equationDefinition(
+                    lhs: lhs, rhs: rhs, parameter: parameter, secondary: secondaryParameter,
+                    identity: functionIdentity, condition: acceptedFunctionDefinition?.condition,
+                    scope: scope, externalSymbols: externalSymbols
                 )
             } catch let error as FunctionDefinitionError {
                 semanticAcceptanceBasis = basis
@@ -896,9 +853,8 @@ public struct PlaneFunctionDefinitionHost {
                 candidateStatus = .definitionRejected(.invalidScopeReference)
                 return retainedResolution(for: candidate, basis: basis, layout: layout)
             }
-
             do {
-                _ = try definitionHistory.commit(.implicit(implicitExpr), basedOn: candidate.definitionRevision)
+                _ = try definitionHistory.commit(resolved.history, basedOn: candidate.definitionRevision)
             } catch {
                 return .stale(.functionDefinitionRevision)
             }
@@ -913,7 +869,7 @@ public struct PlaneFunctionDefinitionHost {
             editingHistory[editingHistoryIndex].candidateStatus = .accepted
             guard let committedBasis = functionDefinitionBasis else { return .ignored }
             return .definitionAccepted(
-                definition: placeholderDefinition,
+                definition: resolved.definition,
                 definitionBasis: committedBasis,
                 acceptanceBasis: basis,
                 mapping: candidate.mapping,

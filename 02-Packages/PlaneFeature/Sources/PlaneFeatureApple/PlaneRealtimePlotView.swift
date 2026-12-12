@@ -15,6 +15,7 @@ import NumericalComputation
 import Sampling
 import SwiftUI
 import PlaneFeature
+import PlaneRegionLab
 
 public enum PlaneCurveAuthoringMode: String, CaseIterable, Identifiable, Sendable {
     case explicit
@@ -270,6 +271,11 @@ public final class PlaneRealtimePlotModel: ObservableObject {
     let usesWorkspaceDrafts: Bool
     @Published public private(set) var isEditingWorkspaceFormula = false
     @Published public private(set) var workspaceDraftCurve: CanvasProjectedCurve?
+    @Published private(set) var workspaceDraftRegion: PlaneWorkspaceRegion?
+    @Published private var committedPlaneRegion: PlaneWorkspaceRegion?
+    var workspaceRegion: PlaneWorkspaceRegion? { curveAuthoringMode == .explicit ? committedPlaneRegion : nil }
+    var keyboardDiagnostics: PlaneKeyboardDiagnostics?
+    private var keyboardOrigin = "screen"
     private var workspaceDraftBase: PlaneFunctionDefinitionHost?
     private var initialFormulaOverrides: [PlaneCurveAuthoringComponent: Formula] = [:]
     private var committedLayouts: [PlaneCurveAuthoringComponent: CoreTextFormulaLayout] = [:]
@@ -491,11 +497,15 @@ public final class PlaneRealtimePlotModel: ObservableObject {
         metrics = CoreTextFormulaLayoutMetrics(font: font, revision: 1)
         let formula: Formula
         if let initialFormula = initialFormulas[.explicitFunction] {
-            formula = initialFormula
+            formula = try Self.linearizedComparison(initialFormula)
         } else {
             formula = try Formula(content: [])
         }
-        let initialStatus = formula.content.isEmpty ? "请先输入公式" : "sampling"
+        let initialRegion:PlaneWorkspaceRegion?
+        if case .supported(let value)=Self.regionRoute(formula,in:scope) { initialRegion=value }
+        else { initialRegion=nil }
+        committedPlaneRegion=initialRegion
+        let initialStatus = initialRegion != nil ? "集合" : (formula.content.isEmpty ? "请先输入公式" : "sampling")
         host = try PlaneFunctionDefinitionHost(
             projection: formula,
             scope: scope,
@@ -507,7 +517,8 @@ public final class PlaneRealtimePlotModel: ObservableObject {
             objectIdentity: AuthoringObjectIdentity(rawValue: workspaceObjectID.uuidString),
             metrics: metrics,
             layoutRequest: request,
-            externalSymbols: Set(explicitSliderSymbols.values.map(\.declarationIdentity))
+            externalSymbols: Set(explicitSliderSymbols.values.map(\.declarationIdentity)),
+            initialRegionNotationOnly: initialRegion != nil
         )
         componentHosts[.explicitFunction] = host
         baseAuthoringScopes[.explicit] = explicitBaseScope
@@ -583,7 +594,7 @@ public final class PlaneRealtimePlotModel: ObservableObject {
         graphStatus = initialStatus
         if mode != .explicit {
             selectCurveAuthoringMode(mode)
-        } else if let initialDefinitionBasis = host.functionDefinitionBasis {
+        } else if initialRegion == nil,let initialDefinitionBasis = host.functionDefinitionBasis {
             activeSamplingDefinitionBasis = initialDefinitionBasis
             let requestGeneration = beginSamplingRequestGeneration()
             samplingRequestTask = Task { [weak self] in
@@ -821,7 +832,8 @@ public final class PlaneRealtimePlotModel: ObservableObject {
     }
 
     private func samplingSource() -> (input: PlaneFunctionDownstreamInput, basis: FunctionDefinitionBasis)? {
-        samplingSource(overridingActiveHost: host)
+        guard workspaceRegion == nil else { return nil }
+        return samplingSource(overridingActiveHost: host)
     }
 
     private func samplingSource(
@@ -884,7 +896,7 @@ public final class PlaneRealtimePlotModel: ObservableObject {
         let requestGeneration = beginSamplingRequestGeneration()
         guard let source = samplingSource() else {
             formulaRetainsAcceptedDefinition = false
-            graphStatus = "incomplete curve definition"
+            graphStatus = workspaceRegion == nil ? "incomplete curve definition" : "集合"
             currentTicket = nil
             formulaGraphBarrier.removeDefinition()
             installFrame(curve: try? CanvasCurveProjector.project(CanvasCurvePresentation(
@@ -906,7 +918,7 @@ public final class PlaneRealtimePlotModel: ObservableObject {
                 }
             }
             if oldBasis == nil { finishSamplingRequest(requestGeneration) }
-            authoringStatus = "Complete every curve component to sample"
+            authoringStatus = workspaceRegion == nil ? "Complete every curve component to sample" : "集合已确认"
             return
         }
         let sourceFormulaBasis = host.currentEditingFormula.basis
@@ -975,7 +987,42 @@ public final class PlaneRealtimePlotModel: ObservableObject {
         }
     }
 
+    private func keyboardSnapshot()->PlaneKeyboardDiagnostics.Snapshot? {
+        guard keyboardDiagnostics?.enabled==true else { return nil }
+        let formula=host.currentEditingFormula
+        let shape:String
+        if formula.content.count==1,case .condition(.comparison(let relation,let lhs,let rhs))=formula.content[0] {
+            shape="comparison.\(relation):lhs=\(lhs.count),rhs=\(rhs.count)"
+        } else if formula.content.count==1,case .condition(.allOf(let conditions))=formula.content[0] {
+            shape="condition.allOf:\(conditions.count)"
+        } else if let i = formula.content.firstIndex(where: {
+            if case .typedOperation(let op) = $0 { return op.comparison != nil }
+            return false
+        }), case .typedOperation(let op) = formula.content[i] {
+            shape = "linear.\(op):lhs=\(i),rhs=\(formula.content.count - i - 1)"
+        } else { shape=formula.content.isEmpty ? "empty":"formula.nodes=\(formula.content.count)" }
+        let address=host.selection.caretPosition?.address
+        let caret=address.map { "\($0.path):\($0.location)" } ?? "range"
+        let state=workspaceDraftRegion != nil ? "region-preview" : (workspaceRegion != nil ? "region" :
+            (host.functionDefinitionBasis != nil ? "curve" : "none"))
+        return .init(notation:String(formula.toLaTeX().prefix(600)),topLevel:shape,
+                     caret:String(caret.prefix(200)),state:state,authoring:String(authoringStatus.prefix(180)))
+    }
+
     public func receiveKeyboardIntent(_ intent: MathKeyboardIntent) {
+        let before=keyboardSnapshot()
+        defer {
+            if let before,let after=keyboardSnapshot() {
+                keyboardDiagnostics?.append(row:workspaceObjectID,phase:"intent."+keyboardOrigin,action:String(String(describing:intent).prefix(160)),
+                                            before:before,after:after)
+            }
+        }
+        // Plane compares two written expressions in one editable row. Structured
+        // comparison templates remain available to other authoring hosts.
+        if usesWorkspaceDrafts, curveAuthoringMode == .explicit, case .insertComparison(let relation) = intent {
+            send(.explicitVirtualKey(.insertTypedOperation(relation.notationOperator)))
+            return
+        }
         switch MathKeyboardFormulaUIAdapter.route(intent, selection: host.selection) {
         case .formula(let event):
             send(event)
@@ -1010,6 +1057,8 @@ public final class PlaneRealtimePlotModel: ObservableObject {
     }
 
     public func updateFormulaSelection(at point: CanvasPoint, in viewSize: CGSize, extending: Bool) {
+        let before = keyboardSnapshot()
+        defer { recordKeyboardNavigation("click", before: before) }
         guard let plan = host.currentLayoutPlan else { return }
         let formula = host.currentEditingFormula
         guard let transform = FormulaPreviewCoordinateTransform(planBounds: plan.bounds, viewSize: viewSize),
@@ -1027,6 +1076,8 @@ public final class PlaneRealtimePlotModel: ObservableObject {
     /// Handles native arrow keys from the focused Formula preview. Shift extends the existing
     /// Formula selection; positions are resolved by FormulaUI's structural/layout navigation.
     func handleFormulaArrow(_ direction: FormulaPreviewArrow, extending: Bool) {
+        let before = keyboardSnapshot()
+        defer { recordKeyboardNavigation("arrow.\(direction)", before: before) }
         if host.hasActiveTypedRun { send(.boundary(.tap)) }
 
         let anchor: FormulaPosition
@@ -1075,6 +1126,12 @@ public final class PlaneRealtimePlotModel: ObservableObject {
                 keyboardFeedback = "Vertical navigation failed"
             }
         }
+    }
+
+    private func recordKeyboardNavigation(_ action: String, before: PlaneKeyboardDiagnostics.Snapshot?) {
+        guard let before, let after = keyboardSnapshot(), before.caret != after.caret else { return }
+        keyboardDiagnostics?.append(row: workspaceObjectID, phase: "selection", action: action,
+                                    before: before, after: after)
     }
 
     private func verticalFormulaDestination(
@@ -1231,7 +1288,7 @@ public final class PlaneRealtimePlotModel: ObservableObject {
                 sourceBasis: nil, status: .noGraph, segments: [], diagnostics: [], viewport: configuration.viewport
             )
             guard let projected = try? CanvasCurveProjector.project(empty) else { return }
-            graphStatus = "noGraph"
+            graphStatus = workspaceRegion == nil ? "noGraph" : "集合"
             installFrame(curve: projected, status: graphStatus)
             return
         }
@@ -2102,16 +2159,92 @@ public final class PlaneRealtimePlotModel: ObservableObject {
         isEditingWorkspaceFormula = true
     }
 
+    static func linearizedComparison(_ formula: Formula) throws -> Formula {
+        guard formula.content.count == 1,
+              case .condition(.comparison(let op, let lhs, let rhs)) = formula.content[0] else { return formula }
+        return try Formula(content: lhs + [.typedOperation(op.notationOperator)] + rhs)
+    }
+
+    /// Keep the v4–v7 archive notation for a single relation, but restore it
+    /// into the v8 linear editor. Unsupported draft notation is not archived.
+    static func archivedComparison(_ formula: Formula) throws -> Formula {
+        let comparisons = formula.content.indices.filter {
+            if case .typedOperation(let op) = formula.content[$0] { return op.comparison != nil }
+            return false
+        }
+        guard comparisons.count == 1, let i = comparisons.first,
+              case .typedOperation(let op) = formula.content[i], let relation = op.comparison else { return formula }
+        return try Formula(content: [.condition(.comparison(relation,
+            lhs: Array(formula.content[..<i]), rhs: Array(formula.content[(i + 1)...])))])
+    }
+
+    enum RegionRoute {
+        case notRegion, unsupported, supported(PlaneWorkspaceRegion)
+    }
+
+    static func regionRoute(_ formula:Formula,in scope:SymbolScope)->RegionRoute {
+        func isInequality(_ node:FormulaNode)->Bool {
+            switch node {
+            case .condition(.comparison(let op,_,_)):
+                return [.lessThan,.lessThanOrEqual,.greaterThan,.greaterThanOrEqual].contains(op)
+            case .typedOperation(let op):
+                guard let relation = op.comparison else { return false }
+                return [.lessThan,.lessThanOrEqual,.greaterThan,.greaterThanOrEqual].contains(relation)
+            case .condition(.allOf(let children)): return children.contains(where:isInequality)
+            default:return false
+            }
+        }
+        guard formula.content.contains(where:isInequality) else { return .notRegion }
+        let source:Formula
+        if formula.content.count == 3,
+           case .typedOperation(let op)=formula.content[1],op == .logicalAnd || op == .intersection,
+           case .condition = formula.content[0],case .condition = formula.content[2],
+           let combined=try? Formula(content:[.condition(.allOf([formula.content[0],formula.content[2]]))]) {
+            source=combined
+        } else { source=formula }
+        guard case .condition(let value)=source.interpret(as:.condition,in:scope),
+              let region=PlaneWorkspaceRegion.resolve(value.condition) else { return .unsupported }
+        return .supported(region)
+    }
+
     @discardableResult
     func commitWorkspaceDraft(
         queueIfSampling: Bool = false,
         afterCommit: (() -> Void)? = nil
     ) -> Bool {
+        let before=keyboardSnapshot()
+        let hadDraft=workspaceDraftBase != nil
+        let result=applyWorkspaceDraft(queueIfSampling:queueIfSampling,afterCommit:afterCommit)
+        if let before,let after=keyboardSnapshot() {
+            keyboardDiagnostics?.append(row:workspaceObjectID,phase:"commit",action:hadDraft ? (result ? "accepted" : "not-accepted") : "no-draft",
+                                        handled:result,before:before,after:after)
+        }
+        return result
+    }
+
+    private func applyWorkspaceDraft(queueIfSampling:Bool,afterCommit:(()->Void)?) -> Bool {
         guard let base = workspaceDraftBase else { return true }
         send(.boundary(.enter))
         guard host.currentEditingFormula.content != base.currentEditingFormula.content else {
             cancelWorkspaceDraft()
             return true
+        }
+        if curveAuthoringMode == .explicit {
+            switch Self.regionRoute(host.currentEditingFormula,in:host.scope) {
+            case .supported(let region):
+                committedPlaneRegion=region
+                workspaceDraftBase=nil
+                isEditingWorkspaceFormula=false
+                invalidateWorkspacePreview()
+                authoringStatus="集合"
+                rescheduleCurrentCurve()
+                return true
+            case .unsupported:
+                authoringStatus="这个不等式还不能绘制；请补全或修改"
+                keyboardFeedback=authoringStatus
+                return false
+            case .notRegion: break
+            }
         }
         guard workspaceDraftReady else {
             if queueIfSampling, workspaceDraftTaskGeneration == workspaceDraftGeneration {
@@ -2124,6 +2257,7 @@ public final class PlaneRealtimePlotModel: ObservableObject {
             authoringStatus = "Could not apply formula"
             return false
         }
+        if curveAuthoringMode == .explicit { committedPlaneRegion=nil }
         workspaceDraftBase = nil
         isEditingWorkspaceFormula = false
         if curveAuthoringMode != .explicit {
@@ -2147,7 +2281,27 @@ public final class PlaneRealtimePlotModel: ObservableObject {
         installFrame(status: graphStatus)
     }
 
-    func handleWorkspaceFormulaKey(_ event: NSEvent) -> Bool {
+    func handleWorkspaceFormulaKey(_ event:NSEvent) -> Bool {
+        let before=keyboardSnapshot(),prior=keyboardOrigin
+        keyboardOrigin="physical"
+        let handled=routeWorkspaceFormulaKey(event)
+        keyboardOrigin=prior
+        if handled,let before,let after=keyboardSnapshot() {
+            let flags=event.modifierFlags
+            let modifiers:[(NSEvent.ModifierFlags,String)]=[(.shift,"shift"),(.option,"option"),(.command,"command"),(.control,"control")]
+            let translated=event.characters ?? event.charactersIgnoringModifiers
+            let raw=flags.contains(.command) || flags.contains(.control) ? nil : translated?.first.flatMap {
+                $0.isLetter || $0.isNumber || "=<>≤≥≠+-−*/×÷^_.()[]{}π√".contains($0) ? String($0) : nil
+            }
+            let fallback=usesPhysicalKeyFallback(for: event, translated: translated)
+            keyboardDiagnostics?.append(row:workspaceObjectID,phase:"physical",action:handled ? "handled":"ignored",
+                                        glyph:raw,keyCode:event.keyCode,modifiers:modifiers.filter{flags.contains($0.0)}.map(\.1),
+                                        fallback:fallback,handled:handled,before:before,after:after)
+        }
+        return handled
+    }
+
+    private func routeWorkspaceFormulaKey(_ event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags
         if modifiers.contains(.command) {
             switch event.charactersIgnoringModifiers?.lowercased() {
@@ -2176,7 +2330,8 @@ public final class PlaneRealtimePlotModel: ObservableObject {
         let inputCharacters = event.characters ?? event.charactersIgnoringModifiers
         let character = inputCharacters?.count == 1
             ? inputCharacters?.first
-            : physicalKeyCharacter(for: event.keyCode)
+            : usesPhysicalKeyFallback(for: event, translated: inputCharacters)
+                ? physicalKeyCharacter(for: event.keyCode, shift: modifiers.contains(.shift)) : nil
         guard let character else { return false }
         switch character {
         case "+": receiveKeyboardIntent(.insertOperator(.add))
@@ -2217,18 +2372,25 @@ public final class PlaneRealtimePlotModel: ObservableObject {
     /// AppKit can deliver keyDown events without translated characters while a
     /// non-text control owns first responder. Keep a US-position + numpad fallback
     /// for those events; the active input source's characters always take priority.
-    private func physicalKeyCharacter(for keyCode: UInt16) -> Character? {
+    private func usesPhysicalKeyFallback(for event: NSEvent, translated: String?) -> Bool {
+        let flags = event.modifierFlags
+        return (translated?.isEmpty ?? true)
+            && flags.intersection([.option, .control, .command]).isEmpty
+            && physicalKeyCharacter(for: event.keyCode, shift: flags.contains(.shift)) != nil
+    }
+
+    private func physicalKeyCharacter(for keyCode: UInt16,shift:Bool) -> Character? {
         switch keyCode {
-        case 18: "1"
-        case 19: "2"
-        case 20: "3"
-        case 21: "4"
-        case 23: "5"
-        case 22: "6"
-        case 26: "7"
-        case 28: "8"
-        case 25: "9"
-        case 29: "0"
+        case 18: shift ? "!" : "1"
+        case 19: shift ? nil : "2"
+        case 20: shift ? nil : "3"
+        case 21: shift ? nil : "4"
+        case 23: shift ? nil : "5"
+        case 22: shift ? "^" : "6"
+        case 26: shift ? nil : "7"
+        case 28: shift ? "*" : "8"
+        case 25: shift ? "(" : "9"
+        case 29: shift ? ")" : "0"
         case 82: "0"
         case 83: "1"
         case 84: "2"
@@ -2271,12 +2433,13 @@ public final class PlaneRealtimePlotModel: ObservableObject {
         case 7: "x"
         case 16: "y"
         case 6: "z"
-        case 24: "="
-        case 27: "-"
-        case 30: "]"
-        case 33: "["
-        case 44: "/"
-        case 47: "."
+        case 24: shift ? "+" : "="
+        case 27: shift ? "_" : "-"
+        case 30: shift ? "}" : "]"
+        case 33: shift ? "{" : "["
+        case 44: shift ? nil : "/"
+        case 43: shift ? "<" : ","
+        case 47: shift ? ">" : "."
         default: nil
         }
     }
@@ -2288,6 +2451,7 @@ public final class PlaneRealtimePlotModel: ObservableObject {
         commitWhenReady = false
         afterDeferredCommit = nil
         workspaceDraftCurve = nil
+        workspaceDraftRegion = nil
     }
 
     private func scheduleWorkspacePreview() {
@@ -2298,6 +2462,18 @@ public final class PlaneRealtimePlotModel: ObservableObject {
               host.currentEditingFormula.content != base.currentEditingFormula.content else {
             authoringStatus = "Edit formula"
             return
+        }
+        if curveAuthoringMode == .explicit {
+            switch Self.regionRoute(host.currentEditingFormula,in:host.scope) {
+            case .supported(let region):
+                workspaceDraftRegion=region
+                authoringStatus="回车确认集合"
+                return
+            case .unsupported:
+                authoringStatus="补全不等式，或使用支持的集合形式"
+                return
+            case .notRegion: break
+            }
         }
         var candidateHost = host
         let previewResolution = candidateHost.resolveCurrentEditingFormula()
@@ -2807,6 +2983,7 @@ final class PlotNSView: NSView {
             guard let self, let window,
                   self.focusFormula, self.showsFormula,
                   event.window === window else { return event }
+            if let editor=window.firstResponder as? NSTextView,editor.isFieldEditor { return event }
             if self.didFormulaKey?(event) == true { return nil }
             guard let direction = FormulaPreviewArrow(keyCode: event.keyCode),
                   !event.modifierFlags.contains(.command),

@@ -141,6 +141,53 @@ struct AuthoringResolverTests {
         #expect(session.acceptedFormula.content.isEmpty)
     }
 
+    @Test func backspaceAtVisualStartOfPowerBaseDeletesPrecedingOperatorOnce() throws {
+        let power = FormulaNode.superscript(base: [.symbol("x")], script: [.number("2")])
+        let formula = try Formula(content: [.typedOperation(.subtract), power, .typedOperation(.add), .symbol("y")])
+        let start = try formula.position(at: .init(path: [.item(1), .scriptBase], location: .sequenceGap(0)))
+        var session = try makeSession(formula: formula, caret: start, policy: .identifierPriority)
+        guard case .proposal(let proposal, _) = try session.handle(.backspace) else {
+            Issue.record("A single backspace must delete the preceding minus")
+            return
+        }
+        _ = try accept(proposal, in: &session)
+        #expect(session.acceptedFormula.content == [power, .typedOperation(.add), .symbol("y")])
+        #expect(session.selection == .caret(try session.acceptedFormula.position(at: .init(location: .sequenceGap(0)))))
+    }
+
+    @Test func backspaceSkipsNestedCoincidentBasesAndStopsAtTrueDocumentStart() throws {
+        let inner = FormulaNode.superscript(base: [.symbol("x")], script: [.number("2")])
+        let nested = FormulaNode.superscript(base: [inner], script: [.number("3")])
+        let formula = try Formula(content: [.typedOperation(.subtract), nested])
+        let start = try formula.position(at: .init(path: [.item(1), .scriptBase, .item(0), .scriptBase], location: .sequenceGap(0)))
+        var session = try makeSession(formula: formula, caret: start, policy: .identifierPriority)
+        guard case .proposal(let proposal, _) = try session.handle(.backspace) else {
+            Issue.record("Nested coincident edges must not consume a keypress")
+            return
+        }
+        _ = try accept(proposal, in: &session)
+        #expect(session.acceptedFormula.content == [nested])
+        guard case .noChange = try session.handle(.backspace) else {
+            Issue.record("Backspace at the true start should do nothing")
+            return
+        }
+    }
+
+    @Test func backspaceDoesNotDeleteAcrossTrueBranchBoundaries() throws {
+        let f = FormulaNode.fraction(numerator: [.symbol("a")], denominator: [.symbol("b")])
+        let p = FormulaNode.superscript(base: [.symbol("x")], script: [.number("2")])
+        for (node, branch) in [(f,FormulaPathComponent.denominator),(p,.superscriptContent)] {
+            let formula = try Formula(content: [node])
+            let start = try formula.position(at: .init(path: [.item(0), branch], location: .sequenceGap(0)))
+            var session = try makeSession(formula: formula, caret: start, policy: .identifierPriority)
+            guard case .selectionChanged = try session.handle(.backspace) else {
+                Issue.record("A visibly distinct math branch must not delete its neighbor as a side effect")
+                continue
+            }
+            #expect(session.acceptedFormula.content == [node])
+        }
+    }
+
     @Test func backspaceRemovesAnEmptyComparisonInsertedByTheEqualityKey() throws {
         let formula = try Formula(content: [.condition(.comparison(.equal, lhs: [], rhs: []))])
         let caret = try formula.position(at: FormulaAddress(

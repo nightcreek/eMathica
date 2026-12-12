@@ -806,3 +806,35 @@ private func s(_ name: String, in scope: SymbolScope = defaultScope) throws -> E
     ])
     #expect(try interpreted(indexedRoot).expression == .binary(.power, try s("y"), .binary(.divide, try n("1"), try n("4"))))
 }
+
+@Test func linearComparisonsKeepOperatorAndNestedOperandSourceRanges() throws {
+    let fraction = FormulaNode.fraction(numerator: [.number("1")], denominator: [.number("2")])
+    let formula = try Formula(content: [.symbol("y"), .typedOperation(.lessThanOrEqual), fraction])
+    let structured = try Formula(content: [.condition(.comparison(.lessThanOrEqual, lhs: [.symbol("y")], rhs: [fraction]))])
+    let result = try interpretedCondition(formula)
+    #expect(try result.condition == interpretedCondition(structured).condition)
+    let operators = try result.sourceMap.ranges(for: [.comparisonOperator], in: formula, scope: defaultScope)
+    let op = try #require(operators.first)
+    #expect(op.selection.lower.address == .init(location: .sequenceGap(1)))
+    #expect(op.selection.upper.address == .init(location: .sequenceGap(2)))
+    let numerator = try result.sourceMap.ranges(for: [.comparisonRightExpression, .leftOperand], in: formula, scope: defaultScope)
+    #expect(numerator.contains { $0.selection.lower.address.path == [.item(2), .numerator] })
+    guard case .failure(let wrongKind) = formula.interpret(as: .expression, in: defaultScope) else {
+        Issue.record("Comparison must not be accepted as an arithmetic expression")
+        return
+    }
+    #expect(wrongKind.reason == .expectedExpression)
+}
+
+@Test func incompleteAndChainedLinearRelationsAreNeverImplicitlyReinterpreted() throws {
+    let incomplete = try Formula(content: [.symbol("x"), .typedOperation(.lessThan)])
+    let chain = try Formula(content: [.number("0"), .typedOperation(.lessThan), .symbol("x"), .typedOperation(.lessThan), .number("1")])
+    guard case .failure(let missing) = incomplete.interpret(as: .condition, in: defaultScope),
+          case .failure(let multiple) = chain.interpret(as: .condition, in: defaultScope) else {
+        Issue.record("Expected both invalid comparisons to stay unaccepted")
+        return
+    }
+    #expect(missing.reason == .missingOperand)
+    #expect(missing.source.selection.lower.address == .init(location: .sequenceGap(2)))
+    #expect(multiple.category == .unsupported)
+}

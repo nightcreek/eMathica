@@ -39,15 +39,27 @@ public indirect enum FormulaNode: Hashable, Sendable, Codable {
 /// A closed set of visible mathematical operators. These are notation atoms, not CAS capabilities.
 public enum FormulaOperator: String, Hashable, Sendable, Codable {
     case add, subtract, multiply, divide, decimalPoint, dot, approximatelyEqual, equivalent
+    case equal, notEqual, lessThan, lessThanOrEqual, greaterThan, greaterThanOrEqual
     case proportional, plusMinus, minusPlus, composition, factorial, modulo, tensorProduct
     case cartesianProduct, gradient, infinity, perpendicular, parallel, angle, degree
     case membership, notMembership, contains, subset, strictSubset, notSubset, superset
     case strictSuperset, notSuperset, union, intersection, setDifference, logicalNot, logicalAnd
     case logicalOr, implies, iff, therefore, because, turnstile, models, muchLess, muchGreater
 
+    public var comparison: FormulaComparisonOperator? {
+        switch self {
+        case .equal: .equal; case .notEqual: .notEqual
+        case .lessThan: .lessThan; case .lessThanOrEqual: .lessThanOrEqual
+        case .greaterThan: .greaterThan; case .greaterThanOrEqual: .greaterThanOrEqual
+        default: nil
+        }
+    }
+
     public var glyph: String {
         switch self {
         case .add: "+"; case .subtract: "−"; case .multiply: "×"; case .divide: "/"
+        case .equal: "="; case .notEqual: "≠"; case .lessThan: "<"; case .lessThanOrEqual: "≤"
+        case .greaterThan: ">"; case .greaterThanOrEqual: "≥"
         case .decimalPoint: "."; case .dot: "·"; case .approximatelyEqual: "≈"; case .equivalent: "≡"
         case .proportional: "∝"; case .plusMinus: "±"; case .minusPlus: "∓"; case .composition: "∘"
         case .factorial: "!"; case .modulo: "mod"; case .tensorProduct: "⊗"; case .cartesianProduct: "×"
@@ -222,6 +234,14 @@ public struct FormulaTemplate: Hashable, Sendable, Codable {
 }
 
 public enum FormulaComparisonOperator: Hashable, Sendable, Codable {
+    public var notationOperator: FormulaOperator {
+        switch self {
+        case .equal: .equal; case .notEqual: .notEqual
+        case .lessThan: .lessThan; case .lessThanOrEqual: .lessThanOrEqual
+        case .greaterThan: .greaterThan; case .greaterThanOrEqual: .greaterThanOrEqual
+        }
+    }
+
     case equal
     case notEqual
     case lessThan

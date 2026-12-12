@@ -9,6 +9,7 @@ struct PlaneCompositionView: View {
     @State private var model: PlaneWorkspaceModel?
     @State private var samplingInspectionPlugin: PlaneSamplingInspectionPluginController?
     @State private var isPreparing = true
+    @State private var isShowingCollectionLab = false
     @State private var isShowingDraftDepartureConfirmation = false
     @State private var startupError: String?
     @State private var resourceActivityHandler: (@MainActor @Sendable (PlaneHostResourceActivity) -> Void)?
@@ -42,7 +43,13 @@ struct PlaneCompositionView: View {
         }
         .task { await preparePlane() }
         .navigationBarBackButtonHidden(true)
+        .sheet(isPresented: $isShowingCollectionLab) { PlaneCollectionLabEntry() }
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button("集合 / CAS 测试") { isShowingCollectionLab = true }
+                    .accessibilityIdentifier("plane-collection-lab")
+                    .disabled(model == nil)
+            }
             ToolbarItem(placement: .navigation) {
                 Button(action: requestDeparture) {
                     Label("Back", systemImage: "chevron.backward")

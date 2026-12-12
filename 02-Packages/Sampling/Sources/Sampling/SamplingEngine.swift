@@ -5,10 +5,21 @@ import Foundation
 /// The engine returns immutable candidates. Consumers retain responsibility for freshness and
 /// acceptance. Its connection evidence describes finite numerical observations, not a proof of
 /// continuity or topology.
+public enum CurveSamplingStrategy: Sendable, Equatable {
+    /// The bounded 3797e27d traversal with a fail-closed connection boundary.
+    case historicalBounded
+    /// The current adaptive producer and its existing recovery policy.
+    case experimentalCurrentV2
+}
+
 public struct SamplingEngine: Sendable {
     private let implementation = AdaptiveCurveSampler()
+    public let strategy: CurveSamplingStrategy
 
-    public init() {}
+    /// Preserve current behavior for callers that do not opt in.
+    public init(strategy: CurveSamplingStrategy = .experimentalCurrentV2) {
+        self.strategy = strategy
+    }
 
     /// Samples one immutable curve request with the supplied evaluation and cancellation controls.
     public func sample(
@@ -16,7 +27,13 @@ public struct SamplingEngine: Sendable {
         using capability: SamplingEvaluationCapability,
         cancellation: SamplingCancellation = SamplingCancellation()
     ) -> CurveSamplingResult {
-        sampleWithFallback(request, using: capability, cancellation: cancellation, producerBranchID: nil)
+        if strategy == .historicalBounded {
+            if case .implicit = request.definition {
+                return sampleWithFallback(request, using: capability, cancellation: cancellation, producerBranchID: nil)
+            }
+            return HistoricalCurveSafety.filter(HistoricalAdaptiveCurveSampler().sample(request, using: capability, cancellation: cancellation))
+        }
+        return sampleWithFallback(request, using: capability, cancellation: cancellation, producerBranchID: nil)
     }
 
     /// Samples a scalar request with bounded budget recovery and uniform fallback.
@@ -27,7 +44,10 @@ public struct SamplingEngine: Sendable {
         using capability: SamplingEvaluationCapability,
         cancellation: SamplingCancellation = SamplingCancellation()
     ) -> CurveSamplingResult {
-        sampleWithFallback(request, using: capability, cancellation: cancellation, producerBranchID: nil)
+        if strategy == .historicalBounded {
+            return sample(request, using: capability, cancellation: cancellation)
+        }
+        return sampleWithFallback(request, using: capability, cancellation: cancellation, producerBranchID: nil)
     }
 
     private func sampleWithFallback(
@@ -151,7 +171,32 @@ public struct SamplingEngine: Sendable {
         using capability: SamplingEvaluationCapability,
         cancellation: SamplingCancellation = SamplingCancellation()
     ) -> PiecewiseCurveSamplingResult {
-        implementation.sample(request, using: capability, cancellation: cancellation)
+        guard usesHistoricalPiecewiseProducer(for: request) else {
+            return implementation.sample(request, using: capability, cancellation: cancellation)
+        }
+        let raw = HistoricalAdaptiveCurveSampler().sample(request, using: capability, cancellation: cancellation)
+        let terminalFailure: Bool
+        switch raw.status {
+        case .cancelled, .unsupported, .evaluationFailure: terminalFailure = true
+        case .completed, .partial, .budgetExceeded: terminalFailure = false
+        }
+        // The aggregate may report an earlier budget stop before a later
+        // branch's provider failure; do not retain other branches in that case.
+        let providerFailure = raw.branchResults.contains { result in
+            result.diagnostics.contains { diagnostic in
+                switch diagnostic.kind {
+                case .unsupported, .evaluationFailure, .nonFiniteValue: true
+                default: false
+                }
+            }
+        }
+        let discardAll = terminalFailure || providerFailure
+        let branches = raw.branchResults.map { HistoricalCurveSafety.filter($0, discardAll: discardAll) }
+        let status = raw.status == .completed
+            ? (branches.first(where: { $0.status != .completed })?.status ?? .completed) : raw.status
+        return PiecewiseCurveSamplingResult(basis: raw.basis, status: status, branchResults: branches,
+            diagnostics: branches.flatMap(\.diagnostics), evaluationCount: raw.evaluationCount,
+            refinementCount: raw.refinementCount)
     }
 
     /// Runs the same adaptive producer as the legacy entry point and includes its native
@@ -165,6 +210,17 @@ public struct SamplingEngine: Sendable {
               request.evaluator.method == capability.method else {
             throw CurveSamplingContractError.invalidEvaluatorBasis
         }
+        if strategy == .historicalBounded, case .implicit = request.definition {
+            // Implicit curves retain the existing implementation.
+        } else if strategy == .historicalBounded {
+            let result = sample(request.executionRequest, using: capability, cancellation: cancellation)
+            let branchID = CurveSamplingBranchID(rawValue: request.sourceBasis.sourceIdentity)
+            if let certified = HistoricalParametricCertificate.certify(result, for: request, branchID: branchID,
+                                                                        cancellation: cancellation) {
+                return try contractResult(certified, request: request, branchID: branchID)
+            }
+            return try CurveSamplingLegacyAdapter.map(result, for: request)
+        }
         let branchID = CurveSamplingBranchID(rawValue: request.sourceBasis.sourceIdentity)
         let produced = sampleWithFallback(request.executionRequest, using: capability,
             cancellation: cancellation, producerBranchID: branchID)
@@ -177,6 +233,9 @@ public struct SamplingEngine: Sendable {
         using capability: SamplingEvaluationCapability,
         cancellation: SamplingCancellation = SamplingCancellation()
     ) throws -> CurveSamplingContractResult {
+        if strategy == .historicalBounded {
+            return try sample(request, using: capability, cancellation: cancellation)
+        }
         guard request.evaluator.revision == capability.revision,
               request.evaluator.method == capability.method else {
             throw CurveSamplingContractError.invalidEvaluatorBasis
@@ -219,6 +278,10 @@ public struct SamplingEngine: Sendable {
               request.evaluator.method == capability.method else {
             throw CurveSamplingContractError.invalidEvaluatorBasis
         }
+        if usesHistoricalPiecewiseProducer(for: request.executionRequest) {
+            let historical = sample(request.executionRequest, using: capability, cancellation: cancellation)
+            return try CurveSamplingLegacyAdapter.map(historical, for: request)
+        }
         let produced = implementation.sample(
             request.executionRequest, using: capability, cancellation: cancellation,
             producerBranchIDs: request.branches.map(\.id)
@@ -242,6 +305,16 @@ public struct SamplingEngine: Sendable {
             outcome: CurveSamplingLegacyAdapter.mapOutcome(produced.status),
             mappingFidelity: .nativeProducer
         )
+    }
+
+    // An implicit-containing collection uses the existing scheduler from the
+    // start, not a retry or cross-strategy splice. This leaves its branch
+    // order, aggregate budget and support limitations unchanged.
+    private func usesHistoricalPiecewiseProducer(for request: PiecewiseCurveSamplingRequest) -> Bool {
+        strategy == .historicalBounded && !request.branches.contains { branch in
+            if case .implicit = branch.definition { return true }
+            return false
+        }
     }
 
     private func rebase(

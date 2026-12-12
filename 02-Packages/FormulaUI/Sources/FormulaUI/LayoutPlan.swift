@@ -1767,7 +1767,8 @@ private struct LayoutBuilder {
                  .composition, .modulo, .tensorProduct, .cartesianProduct,
                  .union, .intersection, .setDifference, .logicalAnd, .logicalOr:
                 return .binaryOperator
-            case .approximatelyEqual, .equivalent, .proportional,
+            case .equal, .notEqual, .lessThan, .lessThanOrEqual, .greaterThan, .greaterThanOrEqual,
+                 .approximatelyEqual, .equivalent, .proportional,
                  .membership, .notMembership, .contains,
                  .subset, .strictSubset, .notSubset, .superset, .strictSuperset, .notSuperset,
                  .implies, .iff, .turnstile, .models, .muchLess, .muchGreater:

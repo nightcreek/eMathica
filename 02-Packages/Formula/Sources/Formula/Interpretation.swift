@@ -222,6 +222,7 @@ private struct FormulaExpressionParser {
     let scope: SymbolScope
     let nodes: [FormulaNode]
     let sequencePath: [FormulaPathComponent]
+    var sequenceOffset = 0
     var index = 0
 
     mutating func parse() throws -> ParsedExpression {
@@ -801,7 +802,7 @@ private struct FormulaExpressionParser {
         _ nested: [FormulaNode],
         suffix: FormulaPathComponent
     ) throws -> ParsedExpression {
-        let nestedPath = sequencePath + [.item(index - 1), suffix]
+        let nestedPath = sequencePath + [.item(sequenceOffset + index - 1), suffix]
         var parser = FormulaExpressionParser(
             formula: formula,
             scope: scope,
@@ -859,18 +860,18 @@ private struct FormulaExpressionParser {
     private func sourceRange(start: Int, end: Int) throws -> FormulaSourceRange {
         let lower = try formula.position(at: FormulaAddress(
             path: sequencePath,
-            location: .sequenceGap(start)
+            location: .sequenceGap(sequenceOffset + start)
         ))
         let upper = try formula.position(at: FormulaAddress(
             path: sequencePath,
-            location: .sequenceGap(end)
+            location: .sequenceGap(sequenceOffset + end)
         ))
         let selection = try formula.normalize(FormulaSelection(anchor: lower, focus: upper))
         return FormulaSourceRange(basis: formula.basis, selection: selection)
     }
 
     private func nestedEmptyRange(suffix: FormulaPathComponent) throws -> FormulaSourceRange {
-        let nestedPath = sequencePath + [.item(index - 1), suffix]
+        let nestedPath = sequencePath + [.item(sequenceOffset + index - 1), suffix]
         let position = try formula.position(at: FormulaAddress(
             path: nestedPath,
             location: .sequenceGap(0)
@@ -996,6 +997,17 @@ private struct FormulaConditionParser {
                 source: try sourceRange(sequencePath: [], start: 0, end: 0)
             )
         }
+        let relations = formula.content.enumerated().compactMap { index, node -> (Int, FormulaComparisonOperator)? in
+            guard case .typedOperation(let op) = node, let comparison = op.comparison else { return nil }
+            return (index, comparison)
+        }
+        if let (index, relation) = relations.first {
+            guard relations.count == 1 else {
+                throw InterpretationAbort(category: .unsupported, reason: .unsupportedOperation("chained comparison"),
+                                          source: try sourceRange(sequencePath: [], start: 0, end: formula.content.count))
+            }
+            return try parseLinearComparison(index: index, relation: relation)
+        }
         guard formula.content.count == 1,
               case .condition(let notation) = formula.content[0] else {
             throw InterpretationAbort(
@@ -1008,6 +1020,28 @@ private struct FormulaConditionParser {
         let rootPath: [FormulaPathComponent] = [.item(0)]
         let rootRange = try sourceRange(sequencePath: [], start: 0, end: 1)
         return try parse(notation, nodePath: rootPath, wrapperRange: rootRange)
+    }
+
+    private func parseLinearComparison(index: Int, relation: FormulaComparisonOperator) throws -> ParsedCondition {
+        let count = formula.content.count
+        for missing in [index == 0 ? 0 : nil, index + 1 == count ? count : nil].compactMap({ $0 }) {
+            throw InterpretationAbort(category: .incomplete, reason: .missingOperand,
+                                      source: try sourceRange(sequencePath: [], start: missing, end: missing))
+        }
+        var lhs = FormulaExpressionParser(formula: formula, scope: scope, nodes: Array(formula.content[..<index]), sequencePath: [])
+        var rhs = FormulaExpressionParser(formula: formula, scope: scope, nodes: Array(formula.content[(index + 1)...]),
+                                          sequencePath: [], sequenceOffset: index + 1)
+        let left = try lhs.parse(), right = try rhs.parse()
+        let sources = [
+            FormulaSemanticSource(semanticPath: [], range: try sourceRange(sequencePath: [], start: 0, end: count)),
+            FormulaSemanticSource(semanticPath: [.comparisonOperator],
+                                  range: try sourceRange(sequencePath: [], start: index, end: index + 1))
+        ] + left.sources.map {
+            FormulaSemanticSource(semanticPath: [.comparisonLeftExpression] + $0.semanticPath, range: $0.range)
+        } + right.sources.map {
+            FormulaSemanticSource(semanticPath: [.comparisonRightExpression] + $0.semanticPath, range: $0.range)
+        }
+        return ParsedCondition(condition: .comparison(relation.semanticRelation, left.expression, right.expression), sources: sources)
     }
 
     private func parse(
@@ -1135,6 +1169,15 @@ public extension Formula {
         do {
             switch kind {
             case .expression:
+                if let index = content.firstIndex(where: {
+                    if case .typedOperation(let op) = $0 { return op.comparison != nil }
+                    return false
+                }) {
+                    let start = try position(at: .init(location: .sequenceGap(index)))
+                    let end = try position(at: .init(location: .sequenceGap(index + 1)))
+                    throw InterpretationAbort(category: .typeMismatch, reason: .expectedExpression,
+                                              source: .init(basis: basis, selection: try normalize(.init(anchor: start, focus: end))))
+                }
                 var parser = FormulaExpressionParser(formula: self, scope: scope, nodes: content, sequencePath: [])
                 let parsed = try parser.parse()
                 try scope.validate(parsed.expression, using: .firstStage)

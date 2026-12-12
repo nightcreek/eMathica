@@ -106,6 +106,8 @@ public extension Formula {
         case .divide: "/"
         case .decimalPoint: "."
         case .dot: "\\cdot"
+        case .equal, .lessThan, .greaterThan: op.glyph
+        case .notEqual, .lessThanOrEqual, .greaterThanOrEqual: latexOperation(op.glyph)
         case .approximatelyEqual: "\\approx"
         case .equivalent: "\\equiv"
         case .proportional: "\\propto"

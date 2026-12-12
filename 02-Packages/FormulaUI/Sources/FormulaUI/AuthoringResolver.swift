@@ -264,6 +264,9 @@ public struct AuthoringSession {
 
         case .explicitVirtualKey(let command):
             if activeRun != nil { return try sealForRetry(event) }
+            if case .insertTypedOperation(let operation) = command, operation.comparison != nil {
+                return try makeLinearComparisonProposal(operation)
+            }
             if case .range = selection {
                 switch command {
                 case .fractionTemplate:
@@ -389,22 +392,25 @@ public struct AuthoringSession {
                         editOverride: edit
                     )
                 }
-                guard let previous = try acceptedFormula.logicalNeighbor(of: caret, direction: .left),
-                      previous != caret else { return .noChange }
-                // Formula tree order visits the contents of a structural node between its
-                // surrounding sequence gaps. At a branch boundary (for example, the start of
-                // a fraction denominator), the adjacent stop can belong to a different
-                // sequence. Deleting the range between those stops has no content to delete;
-                // it only creates a no-op Formula proposal and can trigger host work/history.
-                // Treat that first backspace as structural navigation. A subsequent backspace
-                // within the destination sequence will produce the actual deletion proposal.
-                if case .sequenceGap = previous.address.location,
-                   case .sequenceGap = caret.address.location,
-                   previous.address.path != caret.address.path {
-                    selection = .caret(previous)
-                    return .selectionChanged
+                // Match arrow navigation at coincident stops, but never turn an
+                // actual cross-branch move into a deletion (e.g. denominator → numerator).
+                var effective = caret
+                for _ in 0..<16 {
+                    guard let previous = try acceptedFormula.logicalNeighbor(of: effective, direction: .left),
+                          previous != effective else { return .noChange }
+                    if try isZeroAdvanceTransition(from: effective, to: previous, direction: .left) {
+                        effective = previous
+                        continue
+                    }
+                    if case .sequenceGap = previous.address.location,
+                       case .sequenceGap = effective.address.location,
+                       previous.address.path != effective.address.path {
+                        selection = .caret(previous)
+                        return .selectionChanged
+                    }
+                    return makeDeletionProposal(for: FormulaSelection(anchor: previous, focus: effective))
                 }
-                return makeDeletionProposal(for: FormulaSelection(anchor: previous, focus: caret))
+                return .noChange
             }
 
         case .moveHorizontal(let direction):
@@ -932,9 +938,52 @@ public struct AuthoringSession {
         )
     }
 
+    private mutating func inclusiveComparisonProposal(at caret:FormulaPosition) throws -> FormulaAuthoringEventResult? {
+        let path=caret.address.path
+        guard caret.address.location == .sequenceGap(0),path.count>=2,
+              path.last == .conditionRight,!path.contains(.conditionItems),
+              case .item(let i)=path[path.count-2] else { return nil }
+        let parent=Array(path.dropLast(2))
+        let nodes=try sequenceNodes(at:parent,in:acceptedFormula)
+        guard nodes.indices.contains(i),case .condition(.comparison(let rel,let lhs,let rhs))=nodes[i],
+              !lhs.isEmpty,rhs.isEmpty else { return nil }
+        let inclusive:FormulaComparisonOperator
+        switch rel {
+        case .lessThan: inclusive = .lessThanOrEqual
+        case .greaterThan: inclusive = .greaterThanOrEqual
+        default: return nil
+        }
+        let start=try acceptedFormula.position(at:.init(path:parent,location:.sequenceGap(i)))
+        let end=try acceptedFormula.position(at:.init(path:parent,location:.sequenceGap(i+1)))
+        return makeProposal(nodes:[.condition(.comparison(inclusive,lhs:lhs,rhs:[]))],
+                            kind:.explicitCommand,source:.explicitVirtualKey,
+                            target:.range(.init(anchor:start,focus:end)),placement:.insertedBranch([.conditionRight]))
+    }
+
+    private mutating func makeLinearComparisonProposal(_ operation: FormulaOperator) throws -> FormulaAuthoringEventResult {
+        var target = selection
+        var replacement = operation
+        if operation == .equal, case .caret(let caret) = selection,
+           let preceding = try acceptedFormula.precedingItem(before: caret),
+           case .typedOperation(let prior) = preceding.node {
+            switch prior {
+            case .lessThan: replacement = .lessThanOrEqual
+            case .greaterThan: replacement = .greaterThanOrEqual
+            default: break
+            }
+            if replacement != operation { target = .range(preceding.range) }
+        }
+        return makeProposal(nodes: [.typedOperation(replacement)], kind: .explicitCommand,
+                            source: .explicitVirtualKey, target: target, placement: nil)
+    }
+
     private mutating func makeComparisonTemplateProposal(
         relation: FormulaComparisonOperator
     ) throws -> FormulaAuthoringEventResult {
+        // ASCII <= and >= are two inputs; when the right slot is pristine,
+        // '=' upgrades the owning comparator rather than nesting an equality.
+        if relation == .equal,case .caret(let caret)=selection,
+           let inclusive=try inclusiveComparisonProposal(at:caret) { return inclusive }
         if case .caret(let caret) = selection,
            case .sequenceGap(let boundary) = caret.address.location,
            boundary > 0 {

@@ -10,6 +10,7 @@ import FormulaUIApple
 import MathKeyboard
 import MathKeyboardApple
 import PlaneFeature
+import PlaneRegionLab
 import ProductUIApple
 import Sampling
 import SwiftUI
@@ -314,6 +315,8 @@ public final class PlaneWorkspaceModel: ObservableObject {
         var lineOpacity: CGFloat = 1.0
         var group: String? = nil
         var id: UUID { plot.workspaceObjectID }
+        @MainActor var isRegion: Bool { plot.workspaceRegion != nil }
+        @MainActor var hasCommittedObject: Bool { isRegion || plot.host.functionDefinitionBasis != nil }
     }
 
     @Published private(set) var rows: [Row]
@@ -332,11 +335,38 @@ public final class PlaneWorkspaceModel: ObservableObject {
     @Published var canvasBackgroundPreset: PlaneCanvasBackgroundPreset? = .white
     @Published var canvasBackgroundColor: CGColor = PlaneCanvasBackgroundPreset.white.cgColor
     @Published var keyboardHandedness: MathKeyboardHandedness = .right
+    let keyboardDiagnostics = PlaneKeyboardDiagnostics(
+        enabled: Bundle.main.bundleIdentifier == "cc.nightcreek.eMathica.collectionlab.keytrace.v9"
+    )
+    var keyboardLoggingEnabled:Bool { keyboardDiagnostics.enabled }
+    func toggleKeyboardLogging() {
+        objectWillChange.send()
+        keyboardDiagnostics.enabled.toggle()
+    }
+    func clearKeyboardLogging() {
+        keyboardDiagnostics.clear()
+    }
+    func exportKeyboardLogging() {
+        do {
+            let data=try keyboardDiagnostics.dataForExport()
+            let panel=NSSavePanel()
+            panel.allowedContentTypes=[.json]
+            panel.nameFieldStringValue="eMathica-键盘诊断.json"
+            panel.begin { response in
+                guard response == .OK,let url=panel.url else { return }
+                do { try data.write(to:url,options:.atomic) }
+                catch { NSAlert(error:error).runModal() }
+            }
+        } catch { NSAlert(error:error).runModal() }
+    }
+
     private let activity: WorkspaceActivity
     private var frameObservers: [AnyCancellable] = []
     private var playbackClockTask: Task<Void, Never>?
     private var playbackDirections: [UUID: Double] = [:]
     private var isClosing = false
+
+    var objectRows: [Row] { rows.filter(\.hasCommittedObject) }
 
     var selectedPlot: PlaneRealtimePlotModel {
         rows.first(where: { $0.id == selectedID })!.plot
@@ -379,7 +409,7 @@ public final class PlaneWorkspaceModel: ObservableObject {
     func add(_ mode: PlaneCurveAuthoringMode) {
         guard !isClosing, canLeaveCurrentDraft(then: { [weak self] in self?.add(mode) }) else { return }
         let configuration = selectedPlot.viewConfiguration
-        rows.removeAll { $0.plot.host.functionDefinitionBasis == nil }
+        rows.removeAll { !$0.hasCommittedObject }
         let id = UUID()
         do {
             let plot = try PlaneRealtimePlotModel(
@@ -744,7 +774,7 @@ public final class PlaneWorkspaceModel: ObservableObject {
     }
 
     func moveCurve(_ id: UUID, offset: Int) {
-        let namedIndices = rows.indices.filter { rows[$0].name != nil }
+        let namedIndices = rows.indices.filter { rows[$0].hasCommittedObject }
         guard let pos = namedIndices.firstIndex(where: { rows[$0].id == id }) else { return }
         let targetPos = pos + offset
         guard targetPos >= 0, targetPos < namedIndices.count else { return }
@@ -860,14 +890,15 @@ public final class PlaneWorkspaceModel: ObservableObject {
 
     func makeArchive(geometrySession: PlaneGeometryDocumentArchiveSession? = nil) throws -> PlaneWorkspaceArchive {
         let viewport = selectedPlot.viewConfiguration.viewport
-        let registeredRows = rows.filter { $0.plot.host.functionDefinitionBasis != nil }
+        let registeredRows = objectRows
         let curves = try registeredRows.map { row -> PlaneWorkspaceCurveArchive in
             var formulas: [String: Formula] = [:]
             for component in row.plot.workspaceComponents {
                 guard let formula = row.plot.committedNotation(for: component) else {
                     throw PlaneWorkspaceArchiveError.missingFormula
                 }
-                formulas[component.rawValue] = formula
+                formulas[component.rawValue] = component == .explicitFunction
+                    ? try PlaneRealtimePlotModel.archivedComparison(formula) : formula
             }
             let parameterDomain = row.plot.workspaceParameterDomain
             return PlaneWorkspaceCurveArchive(
@@ -981,7 +1012,7 @@ public final class PlaneWorkspaceModel: ObservableObject {
             if let archivedName, !archivedName.isEmpty, usedNames.insert(archivedName).inserted {
                 name = archivedName
             } else {
-                name = Self.nextFunctionName(avoiding: usedNames)
+                name = plot.workspaceRegion != nil ? Self.nextRegionName(avoiding: usedNames) : Self.nextFunctionName(avoiding: usedNames)
                 usedNames.insert(name)
             }
             return Row(
@@ -1067,6 +1098,7 @@ public final class PlaneWorkspaceModel: ObservableObject {
     var layers: [PlaneWorkspaceCurveLayer] {
         let visible = rows.filter(\.isVisible)
         let committed = visible.compactMap { row -> PlaneWorkspaceCurveLayer? in
+            guard row.plot.workspaceRegion == nil else { return nil }
             let curve = row.plot.frame.curve
             guard !curve.paths.isEmpty else { return nil }
             return PlaneWorkspaceCurveLayer(
@@ -1110,24 +1142,26 @@ public final class PlaneWorkspaceModel: ObservableObject {
     }
 
     private func observe(_ plot: PlaneRealtimePlotModel) {
+        plot.keyboardDiagnostics=keyboardDiagnostics
         frameObservers.append(plot.objectWillChange.sink { [weak self, weak plot] _ in
             Task { @MainActor [weak self, weak plot] in
                 guard let self, let plot else { return }
-                self.registerCommittedFunctionIfNeeded(plot)
+                self.registerCommittedObjectIfNeeded(plot)
                 self.objectWillChange.send()
             }
         })
     }
 
-    private func registerCommittedFunctionIfNeeded(_ plot: PlaneRealtimePlotModel) {
+    private func registerCommittedObjectIfNeeded(_ plot: PlaneRealtimePlotModel) {
         guard let index = rows.firstIndex(where: { $0.id == plot.workspaceObjectID }),
               rows[index].name == nil,
-              plot.host.functionDefinitionBasis != nil else { return }
+              rows[index].hasCommittedObject else { return }
         let usedNames = Set(rows.compactMap(\.name))
-        rows[index].name = Self.nextFunctionName(avoiding: usedNames)
+        rows[index].name = rows[index].isRegion ? Self.nextRegionName(avoiding: usedNames) : Self.nextFunctionName(avoiding: usedNames)
     }
 
     func componentLabel(for row: Row, component: PlaneCurveAuthoringComponent) -> String {
+        if row.isRegion { return row.name ?? "集合" }
         let name = row.name ?? "f"
         return switch row.plot.curveAuthoringMode {
         case .explicit:
@@ -1137,6 +1171,12 @@ public final class PlaneWorkspaceModel: ObservableObject {
         case .polar:
             "\(name)(θ)"
         }
+    }
+
+    private static func nextRegionName(avoiding usedNames:Set<String>)->String {
+        var suffix=1
+        while usedNames.contains("集合 \(suffix)") { suffix += 1 }
+        return "集合 \(suffix)"
     }
 
     private static func nextFunctionName(avoiding usedNames: Set<String>) -> String {
@@ -1245,6 +1285,17 @@ public struct PlaneFormalWorkspaceView: View {
                 }
             )
             .background(.white)
+            .overlay {
+                let viewport=plot.viewConfiguration.viewport
+                let regions=workspace.rows.filter(\.isVisible).compactMap { row in
+                    (row.plot.workspaceDraftRegion ?? row.plot.workspaceRegion).map { ($0,Color(cgColor:row.color)) }
+                }
+                if #available(macOS 14.0, *),!regions.isEmpty {
+                    PlaneWorkspaceRegionOverlay(layers:regions,
+                        x:viewport.xRange.lowerBound...viewport.xRange.upperBound,
+                        y:viewport.yRange.lowerBound...viewport.yRange.upperBound)
+                }
+            }
             .overlay {
                 if let markerSet = workspace.currentSamplingInspectionMarkerSet {
                     Canvas { context, size in
@@ -1426,7 +1477,7 @@ public struct PlaneFormalWorkspaceView: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    ForEach(Array(workspace.rows.filter { $0.name != nil }.enumerated()), id: \.element.id) { index, row in
+                    ForEach(Array(workspace.objectRows.enumerated()), id: \.element.id) { index, row in
                         rowView(row, index: index)
                     }
                     ForEach(workspace.sliders) { slider in
@@ -1435,7 +1486,7 @@ public struct PlaneFormalWorkspaceView: View {
                 }
             }
             .frame(maxHeight: 280)
-            if !workspace.rows.contains(where: { $0.name != nil }) && workspace.sliders.isEmpty {
+            if workspace.objectRows.isEmpty && workspace.sliders.isEmpty {
                 Text("确认公式或新增滑动条后，会显示在这里。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -1482,7 +1533,7 @@ public struct PlaneFormalWorkspaceView: View {
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("曲线编辑器")
+                Text(row.isRegion ? "集合编辑器" : "曲线编辑器")
                     .font(.headline)
                 Spacer()
                 Button("画布设置") {
@@ -1893,11 +1944,12 @@ public struct PlaneFormalWorkspaceView: View {
     }
 
     private func rowView(_ row: PlaneWorkspaceModel.Row, index: Int) -> some View {
-        HStack(alignment: .center, spacing: 7) {
+        let indexedObject = row.isRegion ? "第 \(index + 1) 个集合" : "第 \(index + 1) 条曲线"
+        return HStack(alignment: .center, spacing: 7) {
             PlaneObjectVisibilityColorButton(
                 isVisible: row.isVisible,
                 color: row.color,
-                accessibilityLabel: row.isVisible ? "隐藏第 \(index + 1) 条曲线" : "显示第 \(index + 1) 条曲线",
+                accessibilityLabel: row.isVisible ? "隐藏\(indexedObject)" : "显示\(indexedObject)",
                 accessibilityIdentifier: "plane-visibility-\(index)",
                 onToggleVisibility: { workspace.toggleVisibility(row.id) },
                 onColorChange: { workspace.setCurveColor($0, for: row.id) }
@@ -1907,8 +1959,8 @@ public struct PlaneFormalWorkspaceView: View {
                 ForEach(row.plot.workspaceComponents) { component in
                     HStack(alignment: .center, spacing: 6) {
                         PlaneObjectNameView(
-                            rawName: row.name ?? "f",
-                            formulaLayout: PlaneFormulaLayoutHelper.curveNameLayout(
+                            rawName: row.name ?? (row.isRegion ? "集合" : "f"),
+                            formulaLayout: row.isRegion ? nil : PlaneFormulaLayoutHelper.curveNameLayout(
                                 name: row.name ?? "f",
                                 mode: row.plot.curveAuthoringMode,
                                 component: component
@@ -1929,7 +1981,7 @@ public struct PlaneFormalWorkspaceView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("编辑第 \(index + 1) 条曲线的 \(component.label)")
+                        .accessibilityLabel("编辑\(indexedObject)的 \(component.label)")
                         .accessibilityIdentifier("plane-expression-\(index)-\(component.rawValue)")
                     }
                 }
@@ -1948,7 +2000,7 @@ public struct PlaneFormalWorkspaceView: View {
             }
             .buttonStyle(.plain)
             .help("更多属性")
-            .accessibilityLabel("编辑第 \(index + 1) 条曲线属性")
+            .accessibilityLabel("编辑\(indexedObject)属性")
             .accessibilityIdentifier("plane-inspect-\(index)")
         }
         .padding(.horizontal, 8)

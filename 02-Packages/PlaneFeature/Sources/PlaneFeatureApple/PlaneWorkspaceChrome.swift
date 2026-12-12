@@ -118,6 +118,20 @@ struct PlaneWorkspaceChrome: View {
                 )),
             ],
             trailing: [
+                .menu(WorkspaceToolbarMenu(
+                    id:"plane-keyboard-diagnostics",systemImage:"keyboard",
+                    label:"键盘日志",isActive:workspace.keyboardLoggingEnabled,
+                    style:.capsule(showsDropdownIndicator:true),
+                    items:[
+                        WorkspaceToolbarMenuItem(id:"plane-keyboard-log-toggle",systemImage:"record.circle",
+                            label:workspace.keyboardLoggingEnabled ? "暂停本地记录":"开启本地记录",
+                            action:workspace.toggleKeyboardLogging),
+                        WorkspaceToolbarMenuItem(id:"plane-keyboard-log-export",systemImage:"square.and.arrow.up",
+                            label:"导出键盘日志（JSON）",action:workspace.exportKeyboardLogging),
+                        WorkspaceToolbarMenuItem(id:"plane-keyboard-log-clear",systemImage:"trash",
+                            label:"清空本次日志",action:workspace.clearKeyboardLogging),
+                    ]
+                )),
                 .undoButton(
                     id: "plane-undo",
                     isEnabled: canUndo,

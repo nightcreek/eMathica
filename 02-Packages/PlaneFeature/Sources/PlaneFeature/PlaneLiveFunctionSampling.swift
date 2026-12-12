@@ -176,6 +176,7 @@ public actor PlaneLiveFunctionSamplingCoordinator {
     }
 
     private let samplingEvaluatorIdentity = UUID()
+    private let strategy: CurveSamplingStrategy
     private var currentFunction: PlaneFunctionDownstreamInput?
     private var currentDefinitionBasis: FunctionDefinitionBasis?
     private var currentDomain: SamplingDomain?
@@ -192,7 +193,9 @@ public actor PlaneLiveFunctionSamplingCoordinator {
     public private(set) var state: PlaneFunctionSamplingState = .noDefinition
     public private(set) var supersededCompletionCount = 0
 
-    public init() {}
+    public init(strategy: CurveSamplingStrategy = .historicalBounded) {
+        self.strategy = strategy
+    }
 
     /// Accepts a new committed definition and immediately starts its preview sampling generation.
     @discardableResult
@@ -420,14 +423,19 @@ public actor PlaneLiveFunctionSamplingCoordinator {
             viewConfigurationBasis: currentViewConfigurationBasis
         )
         let cancellation = SamplingCancellation()
-        let sampler = SamplingEngine()
+        let sampler = SamplingEngine(strategy: strategy)
+        // The incremental cache does not include strategy identity. Historical
+        // non-implicit requests resample from scratch to avoid mixing producers.
+        let useIncremental: Bool
+        if case .implicit = request.definition { useIncremental = true }
+        else { useIncremental = strategy == .experimentalCurrentV2 }
         let sameEvaluator = fallback?.ticket.request.evaluator == request.evaluator
         let activeCache = (sameEvaluator && fallback?.functionDefinitionBasis == definitionBasis) ? panWindowCache : nil
         let previousResult = (sameEvaluator && fallback?.functionDefinitionBasis == definitionBasis) ? fallback?.result : nil
         let task = Task.detached(priority: .userInitiated) { () -> (result: CurveSamplingContractResult, updatedCache: PlanePanWindowCache?) in
             await PlaneSamplingConcurrencyGate.shared.acquire()
             defer { Task { await PlaneSamplingConcurrencyGate.shared.release() } }
-            if let activeCache,
+            if useIncremental, let activeCache,
                let incremental = PlaneCurveIncrementalSampler.tryPanIncremental(
                 cache: activeCache,
                 targetRequest: request,
@@ -436,7 +444,7 @@ public actor PlaneLiveFunctionSamplingCoordinator {
                ) {
                 return (incremental.result, incremental.updatedCache)
             }
-            if let activeCache,
+            if useIncremental, let activeCache,
                let zoomIncremental = PlaneCurveIncrementalSampler.tryZoomIncremental(
                 cache: activeCache,
                 targetRequest: request,
@@ -445,7 +453,7 @@ public actor PlaneLiveFunctionSamplingCoordinator {
                ) {
                 return (zoomIncremental.result, zoomIncremental.updatedCache)
             }
-            if let previousResult,
+            if useIncremental, let previousResult,
                let cache = PlanePanWindowCache(from: previousResult),
                let incremental = PlaneCurveIncrementalSampler.tryPanIncremental(
                 cache: cache,

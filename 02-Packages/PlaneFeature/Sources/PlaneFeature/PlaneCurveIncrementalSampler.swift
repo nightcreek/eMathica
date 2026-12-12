@@ -20,6 +20,7 @@ public struct PlanePanWindowCache: Sendable {
 
     public init?(from result: CurveSamplingContractResult) {
         guard result.status == .completed,
+              result.provenance.algorithmIdentifier != "adaptive-curve-historical-3797e27d",
               result.contractRequest.domainCondition == nil,
               let viewport = result.contractRequest.viewport else {
             return nil

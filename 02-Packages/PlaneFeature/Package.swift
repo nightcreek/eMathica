@@ -21,8 +21,11 @@ let package = Package(
         .package(path: "../NumericalComputation"),
         .package(path: "../ProductUI"),
         .package(path: "../Sampling"),
+        .package(path: "../SymbolicComputation"),
     ],
     targets: [
+        .target(name: "PlaneRegionLab", dependencies: [.product(name: "MathSemantics", package: "MathSemantics"), .product(name: "SymbolicComputation", package: "SymbolicComputation")]),
+        .testTarget(name: "PlaneRegionLabTests", dependencies: ["PlaneRegionLab", .product(name: "MathSemantics", package: "MathSemantics")]),
         .target(
             name: "PlaneFeature",
             dependencies: [
@@ -46,6 +49,7 @@ let package = Package(
             name: "PlaneFeatureApple",
             dependencies: [
                 "PlaneFeature",
+                "PlaneRegionLab",
                 .product(name: "DocumentModel", package: "Document"),
                 .product(name: "CanvasApple", package: "Canvas"),
                 .product(name: "CanvasCore", package: "Canvas"),
