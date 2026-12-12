@@ -1,28 +1,72 @@
-# macOS
+# macOS metadata
 .DS_Store
-__MACOSX/
+.AppleDouble
+.LSOverride
+**/._*
 
-# SwiftPM
+# Local review scratch
+.reviews/
+
+# SwiftPM and Xcode build products / user state
 .build/
-.swiftpm/
-
-# Agent / IDE
-.vscode/
-.idea/
-.claude/
-.reasonix/
-reasonix.toml
-
-# Derived data
+**/.build/
 DerivedData/
-*.xcuserstate
-*.xcscmblueprint
+**/DerivedData/
 xcuserdata/
 **/xcuserdata/
+*.xcuserstate
+*.xcresult
+*.xcarchive/
+*.app/
+*.dSYM/
+*.profraw
+*.profdata
+*.swiftmodule
+*.swiftdoc
+*.swiftsourceinfo
+*.o
+*.a
+*.dylib
+/main
 
-# Environment / local config
+# Other local caches and temporary test output
+**/.cache/
+**/__pycache__/
+*.py[cod]
+**/.pytest_cache/
+**/.mypy_cache/
+**/.ruff_cache/
+**/node_modules/
+**/test-results/
+
+# Coverage output
+.coverage
+coverage.xml
+/coverage/
+
+# Per-user SwiftPM configuration
+**/.swiftpm/configuration/
+**/.swiftpm/security/
+
+# Local secrets and signing material
 .env
-*.env
-
-# Logs
-*.log
+.env.*
+!**/.env.example
+**/*.pem
+**/*.key
+**/*.p8
+**/*.p12
+**/*.pfx
+**/*.jks
+**/*.keystore
+**/*.mobileprovision
+**/AuthKey_*.p8
+**/id_rsa
+**/id_ed25519
+**/.ssh/
+**/.netrc
+**/.aws/credentials
+**/credentials.json
+**/secrets.json
+**/Secrets.xcconfig
+**/Local.xcconfig

@@ -1,0 +1,25 @@
+{
+  "formatVersion": 1,
+  "plugin": {
+    "identifier": "org.emathica.plugins.plane-sampling-inspection",
+    "version": "1.0.0",
+    "displayName": "Plane 采样检查工作流",
+    "summary": "调用 Plane 当前采样检查能力，展示并记录失败点、区间状态和保底结果。",
+    "publisherDisplayName": "eMathica Example"
+  },
+  "protocolVersion": {
+    "major": 1,
+    "minor": 1
+  },
+  "capabilityRequirements": [
+    {
+      "capability": {
+        "identifier": "org.emathica.plane.sampling.workflow.inspect",
+        "contractVersion": "1",
+        "requestFormatIdentifier": "application/json",
+        "responseFormatIdentifier": "application/json"
+      },
+      "requirement": "required"
+    }
+  ]
+}

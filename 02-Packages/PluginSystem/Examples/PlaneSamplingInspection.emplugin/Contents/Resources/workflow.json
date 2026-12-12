@@ -1,0 +1,25 @@
+{
+  "formatVersion": 1,
+  "steps": [
+    {
+      "identifier": "inspect-current-plane-sampling",
+      "operation": {
+        "identifier": "org.emathica.plane.sampling.workflow.inspect",
+        "contractVersion": "1",
+        "requestFormatIdentifier": "application/json",
+        "responseFormatIdentifier": "application/json"
+      },
+      "request": {
+        "kind": "literal",
+        "value": {
+          "maximumEvents": 4096
+        }
+      }
+    }
+  ],
+  "result": {
+    "kind": "output",
+    "stepIdentifier": "inspect-current-plane-sampling",
+    "jsonPointer": ""
+  }
+}

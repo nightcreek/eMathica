@@ -1,0 +1,54 @@
+{
+  "bundleIdentifier": "org.emathica.plugins.pad-import-ui-test",
+  "bundleVersion": "1.0.1",
+  "formatIdentifier": "org.emathica.plugin-package",
+  "formatVersion": 2,
+  "manifest": {
+    "capabilityRequirements": [
+      {
+        "capability": {
+          "contractVersion": "1",
+          "identifier": "org.emathica.test.import-only",
+          "requestFormatIdentifier": "application/json",
+          "responseFormatIdentifier": "application/json"
+        },
+        "requirement": "required"
+      }
+    ],
+    "formatVersion": 1,
+    "plugin": {
+      "displayName": "iPad 插件导入验收",
+      "identifier": "org.emathica.plugins.pad-import-ui-test",
+      "publisherDisplayName": "eMathica UI Test Fixture",
+      "summary": "内容变化后的信任确认验收；保持相同插件 ID 并更新文件摘要。",
+      "version": "1.0.1"
+    },
+    "protocolVersion": {
+      "major": 1,
+      "minor": 1
+    }
+  },
+  "workflow": {
+    "formatVersion": 1,
+    "result": {
+      "jsonPointer": "",
+      "kind": "output",
+      "stepIdentifier": "fixture-step"
+    },
+    "steps": [
+      {
+        "identifier": "fixture-step",
+        "operation": {
+          "contractVersion": "1",
+          "identifier": "org.emathica.test.import-only",
+          "requestFormatIdentifier": "application/json",
+          "responseFormatIdentifier": "application/json"
+        },
+        "request": {
+          "kind": "literal",
+          "value": {}
+        }
+      }
+    ]
+  }
+}

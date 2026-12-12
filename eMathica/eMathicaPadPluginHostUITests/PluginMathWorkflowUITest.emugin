@@ -1,0 +1,103 @@
+{
+  "bundleIdentifier" : "org.emathica.plugins.pad-math-composition-ui-test",
+  "bundleVersion" : "1.0.0",
+  "formatIdentifier" : "org.emathica.plugin-package",
+  "formatVersion" : 2,
+  "manifest" : {
+    "capabilityRequirements" : [
+      {
+        "capability" : {
+          "contractVersion" : "1",
+          "identifier" : "org.emathica.symbolic.differentiate",
+          "requestFormatIdentifier" : "application/json",
+          "responseFormatIdentifier" : "application/json"
+        },
+        "requirement" : "required"
+      },
+      {
+        "capability" : {
+          "contractVersion" : "1",
+          "identifier" : "org.emathica.numerical.evaluate-real",
+          "requestFormatIdentifier" : "application/json",
+          "responseFormatIdentifier" : "application/json"
+        },
+        "requirement" : "required"
+      }
+    ],
+    "formatVersion" : 1,
+    "plugin" : {
+      "displayName" : "iPad 数学包组合验收",
+      "identifier" : "org.emathica.plugins.pad-math-composition-ui-test",
+      "publisherDisplayName" : "eMathica UI Test Fixture",
+      "summary" : "求 x² 的导数，再调用数值计算能力在 x = 3 处求值。",
+      "version" : "1.0.0"
+    },
+    "protocolVersion" : {
+      "major" : 1,
+      "minor" : 1
+    }
+  },
+  "workflow" : {
+    "formatVersion" : 1,
+    "result" : {
+      "jsonPointer" : "",
+      "kind" : "output",
+      "stepIdentifier" : "evaluate-derivative"
+    },
+    "steps" : [
+      {
+        "identifier" : "differentiate-expression",
+        "operation" : {
+          "contractVersion" : "1",
+          "identifier" : "org.emathica.symbolic.differentiate",
+          "requestFormatIdentifier" : "application/json",
+          "responseFormatIdentifier" : "application/json"
+        },
+        "request" : {
+          "kind" : "literal",
+          "value" : {
+            "expression" : {
+              "kind" : "binary",
+              "left" : {
+                "kind" : "symbol",
+                "name" : "x"
+              },
+              "operation" : "power",
+              "right" : {
+                "denominator" : 1,
+                "kind" : "number",
+                "numerator" : 2
+              }
+            },
+            "variable" : "x"
+          }
+        }
+      },
+      {
+        "identifier" : "evaluate-derivative",
+        "operation" : {
+          "contractVersion" : "1",
+          "identifier" : "org.emathica.numerical.evaluate-real",
+          "requestFormatIdentifier" : "application/json",
+          "responseFormatIdentifier" : "application/json"
+        },
+        "request" : {
+          "kind" : "object",
+          "fields" : {
+            "bindings" : {
+              "kind" : "literal",
+              "value" : {
+                "x" : 3
+              }
+            },
+            "expression" : {
+              "jsonPointer" : "/candidate",
+              "kind" : "output",
+              "stepIdentifier" : "differentiate-expression"
+            }
+          }
+        }
+      }
+    ]
+  }
+}

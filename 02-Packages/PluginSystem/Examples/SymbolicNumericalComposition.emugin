@@ -1,0 +1,103 @@
+{
+  "bundleIdentifier" : "org.emathica.plugins.symbolic-numerical-composition",
+  "bundleVersion" : "1.0.0",
+  "formatIdentifier" : "org.emathica.plugin-package",
+  "formatVersion" : 2,
+  "manifest" : {
+    "capabilityRequirements" : [
+      {
+        "capability" : {
+          "contractVersion" : "1",
+          "identifier" : "org.emathica.symbolic.differentiate",
+          "requestFormatIdentifier" : "application/json",
+          "responseFormatIdentifier" : "application/json"
+        },
+        "requirement" : "required"
+      },
+      {
+        "capability" : {
+          "contractVersion" : "1",
+          "identifier" : "org.emathica.numerical.evaluate-real",
+          "requestFormatIdentifier" : "application/json",
+          "responseFormatIdentifier" : "application/json"
+        },
+        "requirement" : "required"
+      }
+    ],
+    "formatVersion" : 1,
+    "plugin" : {
+      "displayName" : "符号求导与数值求值",
+      "identifier" : "org.emathica.plugins.symbolic-numerical-composition",
+      "publisherDisplayName" : "eMathica Example",
+      "summary" : "先调用符号计算包求导，再把结构化导数交给数值计算包在指定点求值。",
+      "version" : "1.0.0"
+    },
+    "protocolVersion" : {
+      "major" : 1,
+      "minor" : 1
+    }
+  },
+  "workflow" : {
+    "formatVersion" : 1,
+    "result" : {
+      "jsonPointer" : "",
+      "kind" : "output",
+      "stepIdentifier" : "evaluate-derivative"
+    },
+    "steps" : [
+      {
+        "identifier" : "differentiate-expression",
+        "operation" : {
+          "contractVersion" : "1",
+          "identifier" : "org.emathica.symbolic.differentiate",
+          "requestFormatIdentifier" : "application/json",
+          "responseFormatIdentifier" : "application/json"
+        },
+        "request" : {
+          "kind" : "literal",
+          "value" : {
+            "expression" : {
+              "kind" : "binary",
+              "left" : {
+                "kind" : "symbol",
+                "name" : "x"
+              },
+              "operation" : "power",
+              "right" : {
+                "denominator" : 1,
+                "kind" : "number",
+                "numerator" : 2
+              }
+            },
+            "variable" : "x"
+          }
+        }
+      },
+      {
+        "identifier" : "evaluate-derivative",
+        "operation" : {
+          "contractVersion" : "1",
+          "identifier" : "org.emathica.numerical.evaluate-real",
+          "requestFormatIdentifier" : "application/json",
+          "responseFormatIdentifier" : "application/json"
+        },
+        "request" : {
+          "kind" : "object",
+          "fields" : {
+            "bindings" : {
+              "kind" : "literal",
+              "value" : {
+                "x" : 3
+              }
+            },
+            "expression" : {
+              "jsonPointer" : "/candidate",
+              "kind" : "output",
+              "stepIdentifier" : "differentiate-expression"
+            }
+          }
+        }
+      }
+    ]
+  }
+}

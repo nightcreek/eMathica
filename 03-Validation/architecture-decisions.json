@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "decisions": [
+    {
+      "id": "D01",
+      "title": "稳定身份、文档作用域与跨域引用",
+      "status": "VERTICAL_SLICE_VALIDATED"
+    },
+    {
+      "id": "D02",
+      "title": "公式源结构与语义派生权威",
+      "status": "FROZEN"
+    },
+    {
+      "id": "D03",
+      "title": "Document 分区运行时表示及 Persistence 边界",
+      "status": "VERTICAL_SLICE_VALIDATED"
+    },
+    {
+      "id": "D04",
+      "title": "未知内容及版本兼容",
+      "status": "VERTICAL_SLICE_VALIDATED"
+    },
+    {
+      "id": "D05",
+      "title": "几何退化与删除行为",
+      "status": "VERTICAL_SLICE_VALIDATED"
+    },
+    {
+      "id": "D06",
+      "title": "Sampling 请求、质量与能力注入",
+      "status": "VERTICAL_SLICE_VALIDATED"
+    },
+    {
+      "id": "D07",
+      "title": "Sampling 与符号计算核心边界",
+      "status": "FROZEN"
+    }
+  ]
+}

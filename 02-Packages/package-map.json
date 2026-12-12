@@ -1,0 +1,243 @@
+{
+  "status": "DRAFT; 27 logical package boundaries and allowed dependency upper bounds; not 26 physical SwiftPM packages or implemented imports",
+  "packages": [
+    {
+      "name": "MathSemantics",
+      "allowedDependencies": [],
+      "detailedDesign": "MathSemantics/Design.md"
+    },
+    {
+      "name": "Formula",
+      "allowedDependencies": [
+        "MathSemantics"
+      ],
+      "detailedDesign": "Formula/Design.md"
+    },
+    {
+      "name": "Geometry",
+      "allowedDependencies": [
+        "MathSemantics"
+      ],
+      "detailedDesign": "Geometry/Design.md"
+    },
+    {
+      "name": "SymbolicComputation",
+      "allowedDependencies": [
+        "MathSemantics"
+      ],
+      "detailedDesign": "SymbolicComputation/Design.md"
+    },
+    {
+      "name": "NumericalComputation",
+      "allowedDependencies": [
+        "MathSemantics"
+      ],
+      "detailedDesign": "NumericalComputation/Design.md"
+    },
+    {
+      "name": "Sampling",
+      "allowedDependencies": [
+        "MathSemantics",
+        "Geometry"
+      ],
+      "detailedDesign": "Sampling/Design.md"
+    },
+    {
+      "name": "Document",
+      "allowedDependencies": [],
+      "detailedDesign": "Document/Design.md"
+    },
+    {
+      "name": "Canvas",
+      "allowedDependencies": [],
+      "detailedDesign": "Canvas/Design.md"
+    },
+    {
+      "name": "Persistence",
+      "allowedDependencies": [
+        "Document"
+      ],
+      "detailedDesign": "Persistence/Design.md"
+    },
+    {
+      "name": "Export",
+      "allowedDependencies": [
+        "Document"
+      ],
+      "detailedDesign": "Export/Design.md"
+    },
+    {
+      "name": "Notebook",
+      "allowedDependencies": [
+        "Document",
+        "Formula"
+      ],
+      "detailedDesign": "Notebook/Design.md"
+    },
+    {
+      "name": "Recognition",
+      "allowedDependencies": [
+        "Formula"
+      ],
+      "detailedDesign": "Recognition/Design.md"
+    },
+    {
+      "name": "PlaneFeature",
+      "allowedDependencies": [
+        "Document",
+        "MathSemantics",
+        "Formula",
+        "Geometry",
+        "SymbolicComputation",
+        "NumericalComputation",
+        "Sampling",
+        "Canvas",
+        "ProductUI",
+        "FormulaUI",
+        "FunctionDefinitions",
+        "MathKeyboard"
+      ],
+      "detailedDesign": "PlaneFeature/Design.md",
+      "status": "DRAFT; Plane-P01 macOS formal workspace integrated on main at adcee4f1; Package/App host tests and main Debug/Release builds pass; main Release core window interactions verified; focused Plane UI rerun BLOCKED at Xcode Runner startup in P01-M01; full Plane product acceptance NOT_RUN"
+    },
+    {
+      "name": "SpaceFeature",
+      "allowedDependencies": [
+        "Document",
+        "MathSemantics",
+        "Formula",
+        "Geometry",
+        "NumericalComputation",
+        "Sampling",
+        "Canvas",
+        "ProductUI",
+        "FormulaUI",
+        "FunctionDefinitions"
+      ],
+      "detailedDesign": "SpaceFeature/Design.md",
+      "status": "EXPERIMENTAL MVP; macOS explicit surfaces and shared-parameter 3D curves render from Formula expressions; broader Space contract DRAFT"
+    },
+    {
+      "name": "PluginSystem",
+      "allowedDependencies": [],
+      "detailedDesign": "PluginSystem/Design.md",
+      "status": "DRAFT; generic typed plugin sessions, domain-neutral wire/transport, macOS publisher trust records and management entry implemented; external extension launch and XPC channel NOT_RUN"
+    },
+    {
+      "name": "ProductUI",
+      "allowedDependencies": [],
+      "detailedDesign": "ProductUI/Design.md"
+    },
+    {
+      "name": "FormulaUI",
+      "allowedDependencies": [
+        "Formula"
+      ],
+      "detailedDesign": "FormulaUI/Design.md",
+      "status": "DRAFT; separate frontend design specified, NOT_RUN"
+    },
+    {
+      "name": "NotebookUI",
+      "allowedDependencies": [
+        "Notebook",
+        "FormulaUI",
+        "Canvas",
+        "ProductUI"
+      ],
+      "detailedDesign": "NotebookUI/Design.md",
+      "status": "DRAFT; frontend design, NOT_RUN"
+    },
+    {
+      "name": "FunctionDefinitions",
+      "allowedDependencies": [
+        "MathSemantics"
+      ],
+      "detailedDesign": "FunctionDefinitions/Design.md",
+      "status": "DRAFT; single-parameter scalar definition first slice implemented and package-tested; broader contract NOT_RUN"
+    },
+    {
+      "name": "AudioCreation",
+      "allowedDependencies": [
+        "FunctionDefinitions"
+      ],
+      "detailedDesign": "AudioCreation/Design.md",
+      "status": "DRAFT; Fourier-series analysis, cancellable phase-progress analysis job, bounded general-window direct DFT, min/max waveform envelope, finite-window PCM peak/DC/RMS/adjacent-step/explicit-limit measurements, cancellable chunked single-tone and full-song render jobs with explicit source-compatible song DC policy, bounded offline harmonic PCM, ADSR, basic song/timbre models, versioned JSON value archive, offline polyphonic mixing, loop-region cropping, and in-memory IEEE Float32 WAVE encoding implemented and package-tested; test-target-only DocumentHistory value integration covered; App host can publish WAVE artifacts and coordinate one Audio library update through its Notebook snapshot with focused tests; source adapters, target-quality acceptance, FFT/PSD, fsync durability, cross-process revision coordination, and general multi-domain Document integration NOT_RUN"
+    },
+    {
+      "name": "AudioPlayback",
+      "allowedDependencies": [],
+      "detailedDesign": "AudioPlayback/Design.md",
+      "status": "DRAFT; macOS/iOS WAVE player controller with pause, seek, whole-asset repeat, and bounded progress stream implemented; five fake-engine tests pass and an App integration test verifies default AVAudioPlayer WAVE preparation on macOS without starting output; real device, audible playback, route/interruption, and iOS runtime evidence NOT_RUN"
+    },
+    {
+      "name": "AudioFeature",
+      "allowedDependencies": [
+        "Document",
+        "AudioCreation",
+        "AudioPlayback",
+        "FunctionDefinitions",
+        "Geometry",
+        "NumericalComputation",
+        "Canvas",
+        "ProductUI"
+      ],
+      "detailedDesign": "AudioFeature/Design.md",
+      "status": "DRAFT; 42 passing tests cover bounded PCM cache with song DC policy in the exact key, typed harmonic/song render calls, bounded synchronous/cancellable FunctionDefinition-to-Fourier source analysis, committed capture/timbre edits, actor-owned accepted AudioLibrarySnapshot preview capture/render/revocation checks, owner-scoped preview permit-to-prepare/start sequencing, cancellable progress-reporting preview render jobs with exact-cache reuse and stale-result rejection, explicit PCM sample-rate/frame-count checks and finite-window sample-peak/absolute-mean criteria with unknown/notChecked reporting, plus fake-engine WAVE prepare/start and source/asset-bound playback controls; App composition injects one shared playback controller into committed and preview paths but device behavior remains unverified; comprehensive target-quality acceptance, general resource-closure capture, geometry mapping, Feature-to-App authoring transactions and real-device integration NOT_RUN"
+    },
+    {
+      "name": "Modeling",
+      "allowedDependencies": [
+        "MathSemantics"
+      ],
+      "detailedDesign": "Modeling/Design.md",
+      "status": "DRAFT; model authoring and topology backend, NOT_RUN"
+    },
+    {
+      "name": "ModelingFeature",
+      "allowedDependencies": [
+        "Document",
+        "Modeling",
+        "Geometry",
+        "FunctionDefinitions",
+        "NumericalComputation",
+        "Sampling",
+        "Canvas",
+        "ProductUI"
+      ],
+      "detailedDesign": "ModelingFeature/Design.md",
+      "status": "DRAFT; frontend model editing and conflict resolution, NOT_RUN"
+    },
+    {
+      "name": "DataAnalysis",
+      "allowedDependencies": [
+        "MathSemantics"
+      ],
+      "detailedDesign": "DataAnalysis/Design.md",
+      "status": "DRAFT; typed table, explicit CSV import, edits, descriptive/categorical statistics, numeric histograms, ordered replayable filters, projection, typed Missing replacements, grouped numeric summaries, consecutive computed numeric columns with stable ColumnID dependencies backed by the shared real evaluator; a recursive structured editor supports finite numbers, pi, negate, square root, sine/cosine, arithmetic and powers, and ordered text trim/lowercase/uppercase normalization of valid text cells in the derived analysis table; Bernoulli, Binomial-derived count probability, continuous-uniform, normal and exponential analytic distribution models and seeded samplers; four explicitly scoped inference slices including iid uncensored exponential-rate chi-square intervals derived from saved samples with 90/95/99% settings and a visibly marked Wilson–Hilferty approximation for very large samples; standalone analytic Binomial(n,p) study configuration with CDF/log-CDF and a bounded PMF window; standalone Poisson(λ) count distribution with stable point masses, cumulative probability/log-CDF and a 61-count window whose rate, selected count and window start are saved in a DRAFT App-private partition; plus seeded Poisson sampler (Knuth for λ<30, PTRS otherwise) with bounded empirical histogram, online moments, log-prefix mean trace, cooperative cancellation and an optional App-private completed-study partition; plus seeded Binomial sampler with online moments, a bounded 61-count empirical histogram and logarithmic prefix-mean trace; simple ordinary least-squares regression with intercept, explicit missing/invalid-pair policy and RowID provenance; residual-versus-fitted plot for included rows with zero reference and no automatic assumption test; editable what-if prediction with graph marker and extrapolation feedback; iid normal constant-variance model pointwise slope, mean-response and new-observation intervals at 90/95/99% (no multivariate regression or hypothesis tests); linear SVM binary holdout training/evaluation with sparse live optimizer progress (accepted iteration, objective and gradient norm), verified cancellation that discards partial model/evaluation, multi-feature explanations, independent prediction, versioned .emathica records, validated training/test snapshots, snapshot retraining and holdout reevaluation; 166 DataAnalysis tests passed on 2026-10-25 including deterministic Poisson sampling, moment calibration, cancellation, summary validation and Poisson reference masses, zero-rate boundary, invalid-rate rejection and Codable validation of saved study selections; App-private .emathica store roundtrips cover table, studies, transforms, SVM experiments and materialized table plus source provenance; single-hidden-layer tanh/sigmoid neural binary classifier implemented as a bounded CPU teaching experiment with training snapshots and deterministic holdout evaluation; first materialization slice supports row-level and terminal grouped summaries with durable source snapshot, pipeline and row/column origin maps; old-version compatibility for new provenance partition and archive-size budget remain unresolved; versioned CPU Float64 and explicit GPU Float32 checkpoint pause/resume paths exist with local same-provider validation; GPU Float32 rejects nonzero feature inputs that underflow to zero and reports the source column; broad numerical convergence, cross-device recovery and real resource-pressure behavior remain unverified; general inference, multivariate regression, regression diagnostics, cross-platform statistics, resource management and large-task checkpoint/resume NOT_RUN; single-query scaled dot-product attention with raw Q·K and √d trace values, Attention-specific XWQ/XWK/XWV projection and fixed sinusoidal position encoding; projected attention offers all-key or causal-prefix visibility and each run evaluates only the selected query row without an N×N matrix; projected author configuration including X/WQ/WK/WV, labels, query row, PE, visibility, multi-head values, input source IDs and optional post-norm encoder-block parameters persists in the current Data document; simplified encoder block computes one selected row with population-variance LayerNorm and pointwise ReLU FFN, exposing real intermediate values; full-sequence one-block forward API now computes all row representations with one Q/K/V projection per head and detailed traces only for the selected query; sequence results can switch the detailed trace from cached Q/K/V projections without rerunning other queries or encoder stages; a TransformerEncoderStack backend composes independently configured post-norm sequence blocks, applies optional sinusoidal positions once, returns every layer intermediate, and supports cached-projection trace reselection; the optional Codable encoder stack configuration persists in ProjectedAttentionStudy through the existing versioned Data partition, decodes as nil when absent, and TransformerEncoderStack.evaluate(study:) recomputes the saved definition; the Attention/Transformer path remains inference-only without autodiff; no generic tensor runtime or device-independent model cap is established; current package validation includes 183 Swift Testing DataAnalysis tests and DataFeature 13 tests, with ProjectedAttentionStudy Store save/open/Undo/Redo XCTest passed; full App UI navigation remains host-controlled; cross-platform, narrow viewport, Dynamic Type and full accessibility remain unverified"
+    },
+    {
+      "name": "DataFeature",
+      "allowedDependencies": [
+        "Document",
+        "DataAnalysis",
+        "MathSemantics",
+        "FunctionDefinitions",
+        "NumericalComputation",
+        "Formula",
+        "FormulaUI",
+        "Canvas",
+        "ProductUI"
+      ],
+      "detailedDesign": "DataFeature/Design.md",
+      "status": "DRAFT; macOS Data workbench CSV preview/import with explicit per-column types, typed table editing and TSV paste, Missing/Invalid feedback, descriptive statistics with explicit variance/missing policies, histograms/scatter plots, replayable filter/projection/replacement/group-summary pipeline, plus ordered trim/lowercase/uppercase normalization of valid text cells in the derived analysis table; Bernoulli/continuous-uniform/normal/exponential study and cancellable sampling views, with the Bernoulli observed count marked on its derived Binomial PMF window, four scoped inference slices including an exponential-rate interval picker and result feedback; standalone analytic Binomial(n,p) panel, standalone Poisson(λ) PMF, point-probability and cumulative-distribution panel with native document persistence, and fixed-seed Knuth/PTRS simulator with cancellable progress, moment and empirical/theoretical PMF comparison, bounded mean trace and native App-private .emathica persistence (Store roundtrip and cold-start UI reopen verified in a fresh macOS App process); first data-table closed loop manually verified in a fresh App process; simple regression supports fitted-line, editable what-if prediction and pointwise inference intervals with explicit assumptions; linear SVM supports editable C/iteration-limit/gradient-tolerance settings, sparse live optimizer progress and verified cancellation, multi-feature holdout training/evaluation, independent prediction, saved model/experiment with training/test snapshots, reopen and retrain; DataFeature package tests cover sorting, nested calculated-expression evaluation, stable column binding, undefined results, Poisson count-window range feedback and extreme-scale moment and Binomial underflow formatting; DataFeature SwiftPM builds pass for macOS and iOS 17 Simulator (compile only; iOS runtime/UI remains unverified); includes Poisson study codec/state validation and materialization store roundtrip; manually verified macOS Data flows and slice evidence are recorded in 03-Validation/Data-First-Slice-Report.md; single-hidden-layer neural binary experiment supports configurable training, holdout evaluation, persisted snapshots and saved-document reopen; default-collapsed learning guide and bounded session-only training-loss chart are manually verified in macOS App; materialization supports row-level and terminal grouped summaries, switches to a new document, and saves source snapshot, pipeline and identity mappings in a DRAFT provenance partition; prior-version compatibility and archive-size budget remain unresolved; a pre-run neural workspace upper-bound estimate is available, while device-aware resource management and long-task recovery policy remain unresolved; automatic SwiftUI UI runner remains unverified after prior pre-connection signal-kill; editable single-query, selected-row multi-query, projected and multi-head Attention panels; a simplified selected-row post-norm encoder block exposes parameter and result controls backed by DataAnalysis; `ModernAILearningGuideView` reports route selections through host callbacks; projected Attention and optional encoder parameters persist in the current Data document and recompute after reopen; DataFeature 17 package tests pass and the current DataAnalysis package suite passes; App Store save/open/Undo/Redo test passes for the encoder configuration, including recomputation from the reopened study; full host navigation remains intentionally controlled by the App layer; cross-platform, narrow viewport, Dynamic Type, full accessibility and large-input responsiveness remain unverified; Poisson panel state feedback now distinguishes no applied rate and pending rate edits from numerical CDF failure; exposes read-only Chinese TransformerEncoderSequenceResultsView for all per-position intermediate values and the selected-query Attention trace; the controlled sequence result view accepts host-defined title and input-vector labels for composing per-layer results; the existing Attention panel persists optional encoder stack configuration and now exposes a controlled stack editor through the Attention learning path, using the existing current-document save callback; the App host executes configured full-stack calculations asynchronously, accepts results only for the matching document and study, and supplies those results to the controlled DataFeature view; package tests include controlled matrix-parameter parser boundary coverage; optional query-selection callback remains host-controlled; the DataAnalysis sequence result can update its detailed trace from cached projections without full-sequence recomputation; provides a read-only TransformerEncoderStackResultsView that composes layer result views and forwards query-selection callbacks without owning calculation or persistence; DataWorkbenchView exposes an optional host-supplied stack result and query-selection callback; strict draft parsing and DataAnalysis validation remain in the controlled configuration editor; the main Attention panel reuses the strict finite-number parser and rejects empty comma segments without changing DataAnalysis APIs; iOS 17 Simulator target compiles but runtime remains unverified"
+    },
+    {
+      "name": "MathKeyboard",
+      "allowedDependencies": [
+        "FormulaUI"
+      ],
+      "detailedDesign": "MathKeyboard/Design.md",
+      "status": "DRAFT; typed keyboard frontend first consumer slice implemented; full product/device validation bounded"
+    }
+  ]
+}

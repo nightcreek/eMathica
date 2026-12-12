@@ -1,0 +1,1309 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 110;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A10000000000000000000002 /* PlaneFeatureApple in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000003 /* PlaneFeatureApple */; };
+		A10000000000000000000012 /* Formula in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000013 /* Formula */; };
+		A10000000000000000000014 /* FormulaUI in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000015 /* FormulaUI */; };
+		A10000000000000000000016 /* FormulaUIApple in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000017 /* FormulaUIApple */; };
+		A10000000000000000000020 /* MathKeyboardApple in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000021 /* MathKeyboardApple */; };
+		A10000000000000000000023 /* Formula in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000013 /* Formula */; };
+		A10000000000000000000035 /* MathSemantics in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000032 /* MathSemantics */; };
+		A10000000000000000000036 /* SymbolicComputation in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000033 /* SymbolicComputation */; };
+		A10000000000000000000037 /* PlaneFeature in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000034 /* PlaneFeature */; };
+		A10000000000000000000038 /* SymbolicComputation in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000033 /* SymbolicComputation */; };
+		A10000000000000000000039 /* PlaneFeatureApple in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000003 /* PlaneFeatureApple */; };
+		A10000000000000000000040 /* MathSemantics in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000032 /* MathSemantics */; };
+		A10000000000000000000041 /* PlaneFeature in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000034 /* PlaneFeature */; };
+		A10000000000000000000043 /* MathKeyboard in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000042 /* MathKeyboard */; };
+		A10000000000000000000044 /* MathKeyboard in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000042 /* MathKeyboard */; };
+		A10000000000000000000045 /* FormulaUIApple in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000047 /* FormulaUIApple */; };
+		A10000000000000000000059 /* DataFeature in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000054 /* DataFeature */; };
+		A10000000000000000000060 /* DataAnalysis in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000055 /* DataAnalysis */; };
+		A10000000000000000000061 /* DocumentModel in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000056 /* DocumentModel */; };
+		A10000000000000000000062 /* DocumentRuntime in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000057 /* DocumentRuntime */; };
+		A10000000000000000000063 /* Persistence in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000058 /* Persistence */; };
+		A10000000000000000000064 /* eMathica/DataDocumentStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000069 /* eMathica/DataDocumentStore.swift */; };
+		A10000000000000000000065 /* DataAnalysis in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000055 /* DataAnalysis */; };
+		A10000000000000000000066 /* DocumentModel in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000056 /* DocumentModel */; };
+		A10000000000000000000067 /* DocumentRuntime in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000057 /* DocumentRuntime */; };
+		A10000000000000000000068 /* Persistence in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000058 /* Persistence */; };
+		A10000000000000000000070 /* eMathica/DataTableDocumentBinaryCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000071 /* eMathica/DataTableDocumentBinaryCodec.swift */; };
+		A20000000000000000000060 /* AudioCreation in Frameworks */ = {isa = PBXBuildFile; productRef = A20000000000000000000062 /* AudioCreation */; };
+		A20000000000000000000061 /* Notebook in Frameworks */ = {isa = PBXBuildFile; productRef = A20000000000000000000063 /* Notebook */; };
+		A20000000000000000000064 /* AudioCreation in Frameworks */ = {isa = PBXBuildFile; productRef = A20000000000000000000062 /* AudioCreation */; };
+		A20000000000000000000065 /* Notebook in Frameworks */ = {isa = PBXBuildFile; productRef = A20000000000000000000063 /* Notebook */; };
+		A20000000000000000000073 /* AudioPlayback in Frameworks */ = {isa = PBXBuildFile; productRef = A20000000000000000000074 /* AudioPlayback */; };
+		A20000000000000000000075 /* AudioPlayback in Frameworks */ = {isa = PBXBuildFile; productRef = A20000000000000000000076 /* AudioPlayback */; };
+		A20000000000000000000080 /* AudioFeature in Frameworks */ = {isa = PBXBuildFile; productRef = A20000000000000000000078 /* AudioFeature */; };
+		A20000000000000000000081 /* AudioFeature in Frameworks */ = {isa = PBXBuildFile; productRef = A20000000000000000000079 /* AudioFeature */; };
+		A20000000000000000000082 /* FunctionDefinitions in Frameworks */ = {isa = PBXBuildFile; productRef = A20000000000000000000088 /* FunctionDefinitions */; };
+		A20000000000000000000083 /* Sampling in Frameworks */ = {isa = PBXBuildFile; productRef = A20000000000000000000089 /* Sampling */; };
+		A20000000000000000000084 /* FunctionDefinitions in Frameworks */ = {isa = PBXBuildFile; productRef = A20000000000000000000088 /* FunctionDefinitions */; };
+		A20000000000000000000085 /* Sampling in Frameworks */ = {isa = PBXBuildFile; productRef = A20000000000000000000089 /* Sampling */; };
+		A30000000000000000000007 /* NumericalComputation in Frameworks */ = {isa = PBXBuildFile; productRef = A30000000000000000000005 /* NumericalComputation */; };
+		A30000000000000000000008 /* NumericalComputation in Frameworks */ = {isa = PBXBuildFile; productRef = A30000000000000000000006 /* NumericalComputation */; };
+		A40000000000000000000001 /* PluginSystemMacOS in Frameworks */ = {isa = PBXBuildFile; productRef = A40000000000000000000003 /* PluginSystemMacOS */; };
+		B10000000000000000000048 /* SpaceFeatureApple in Frameworks */ = {isa = PBXBuildFile; productRef = B10000000000000000000050 /* SpaceFeatureApple */; };
+		B10000000000000000000051 /* PersistenceFileSystem in Frameworks */ = {isa = PBXBuildFile; productRef = B10000000000000000000053 /* PersistenceFileSystem */; };
+		D50000000000000000000003 /* PluginSystem in Frameworks */ = {isa = PBXBuildFile; productRef = D50000000000000000000004 /* PluginSystem */; };
+		F10000000000000000000001 /* PluginSystemPackageRuntime in Frameworks */ = {isa = PBXBuildFile; productRef = F10000000000000000000010 /* PluginSystemPackageRuntime */; };
+		F10000000000000000000002 /* PluginSystemPackageRuntime in Frameworks */ = {isa = PBXBuildFile; productRef = F10000000000000000000011 /* PluginSystemPackageRuntime */; };
+		F10000000000000000000003 /* PluginSystemPackageRuntime in Frameworks */ = {isa = PBXBuildFile; productRef = F10000000000000000000012 /* PluginSystemPackageRuntime */; };
+		F20000000000000000000001 /* MathSemantics in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000032 /* MathSemantics */; };
+		F20000000000000000000002 /* SymbolicComputation in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000033 /* SymbolicComputation */; };
+		F20000000000000000000003 /* NumericalComputation in Frameworks */ = {isa = PBXBuildFile; productRef = A30000000000000000000005 /* NumericalComputation */; };
+		F70000000000000000000001 /* PluginSystemGitHub in Frameworks */ = {isa = PBXBuildFile; productRef = F70000000000000000000002 /* PluginSystemGitHub */; };
+		F80000000000000000000001 /* PluginSystemPackageTrust in Frameworks */ = {isa = PBXBuildFile; productRef = F80000000000000000000002 /* PluginSystemPackageTrust */; };
+		F90000000000000000000001 /* PluginSystemPackageStore in Frameworks */ = {isa = PBXBuildFile; productRef = F90000000000000000000002 /* PluginSystemPackageStore */; };
+		F90000000000000000000003 /* PluginSystemPackageStore in Frameworks */ = {isa = PBXBuildFile; productRef = F90000000000000000000004 /* PluginSystemPackageStore */; };
+		FA0000000000000000000003 /* PluginSystemPackage in Frameworks */ = {isa = PBXBuildFile; productRef = FA0000000000000000000020 /* PluginSystemPackage */; };
+		FA0000000000000000000004 /* PluginSystemGitHub in Frameworks */ = {isa = PBXBuildFile; productRef = FA0000000000000000000021 /* PluginSystemGitHub */; };
+		FA0000000000000000000005 /* PluginSystemPackageTrust in Frameworks */ = {isa = PBXBuildFile; productRef = FA0000000000000000000022 /* PluginSystemPackageTrust */; };
+		FA0000000000000000000006 /* PluginSystemPackageStore in Frameworks */ = {isa = PBXBuildFile; productRef = FA0000000000000000000023 /* PluginSystemPackageStore */; };
+		FA0000000000000000000007 /* PluginSystem in Frameworks */ = {isa = PBXBuildFile; productRef = FA0000000000000000000024 /* PluginSystem */; };
+		FA0000000000000000000008 /* PluginSystemWire in Frameworks */ = {isa = PBXBuildFile; productRef = FA0000000000000000000025 /* PluginSystemWire */; };
+		FA0000000000000000000009 /* PluginSystemTransport in Frameworks */ = {isa = PBXBuildFile; productRef = FA0000000000000000000026 /* PluginSystemTransport */; };
+		FA000000000000000000000A /* PluginSystemWorkflow in Frameworks */ = {isa = PBXBuildFile; productRef = FA0000000000000000000027 /* PluginSystemWorkflow */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		3CB309D7307BF155007EBA66 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 3CB309BC307BF154007EBA66 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 3CB309C3307BF154007EBA66;
+			remoteInfo = eMathica;
+		};
+		3CB309E1307BF155007EBA66 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 3CB309BC307BF154007EBA66 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 3CB309C3307BF154007EBA66;
+			remoteInfo = eMathica;
+		};
+		FB0000000000000000000003 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 3CB309BC307BF154007EBA66 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = FA0000000000000000000010;
+			remoteInfo = eMathicaPadPluginHost;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		3CB309C4307BF154007EBA66 /* eMathica.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = eMathica.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		3CB309D6307BF155007EBA66 /* eMathicaTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = eMathicaTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		3CB309E0307BF155007EBA66 /* eMathicaUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = eMathicaUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000000000000000000069 /* eMathica/DataDocumentStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = eMathica/DataDocumentStore.swift; sourceTree = SOURCE_ROOT; };
+		A10000000000000000000071 /* eMathica/DataTableDocumentBinaryCodec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = eMathica/DataTableDocumentBinaryCodec.swift; sourceTree = SOURCE_ROOT; };
+		FA0000000000000000000001 /* eMathicaPadPluginHost.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = eMathicaPadPluginHost.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		FB0000000000000000000001 /* eMathicaPadPluginHostUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = eMathicaPadPluginHostUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		3CB309C6307BF154007EBA66 /* eMathica */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = eMathica;
+			sourceTree = "<group>";
+		};
+		3CB309D9307BF155007EBA66 /* eMathicaTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = eMathicaTests;
+			sourceTree = "<group>";
+		};
+		3CB309E3307BF155007EBA66 /* eMathicaUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = eMathicaUITests;
+			sourceTree = "<group>";
+		};
+		FA0000000000000000000002 /* eMathicaPadPluginHost */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = eMathicaPadPluginHost;
+			sourceTree = "<group>";
+		};
+		FB0000000000000000000002 /* eMathicaPadPluginHostUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = eMathicaPadPluginHostUITests;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		3CB309C1307BF154007EBA66 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			files = (
+				A10000000000000000000002 /* PlaneFeatureApple in Frameworks */,
+				A10000000000000000000012 /* Formula in Frameworks */,
+				A10000000000000000000014 /* FormulaUI in Frameworks */,
+				A10000000000000000000016 /* FormulaUIApple in Frameworks */,
+				A10000000000000000000020 /* MathKeyboardApple in Frameworks */,
+				A10000000000000000000035 /* MathSemantics in Frameworks */,
+				A10000000000000000000036 /* SymbolicComputation in Frameworks */,
+				A10000000000000000000037 /* PlaneFeature in Frameworks */,
+				A10000000000000000000043 /* MathKeyboard in Frameworks */,
+				A10000000000000000000059 /* DataFeature in Frameworks */,
+				A10000000000000000000060 /* DataAnalysis in Frameworks */,
+				A10000000000000000000061 /* DocumentModel in Frameworks */,
+				A10000000000000000000062 /* DocumentRuntime in Frameworks */,
+				B10000000000000000000048 /* SpaceFeatureApple in Frameworks */,
+				B10000000000000000000051 /* PersistenceFileSystem in Frameworks */,
+				A10000000000000000000063 /* Persistence in Frameworks */,
+				A20000000000000000000060 /* AudioCreation in Frameworks */,
+				A20000000000000000000061 /* Notebook in Frameworks */,
+				A20000000000000000000073 /* AudioPlayback in Frameworks */,
+				A20000000000000000000080 /* AudioFeature in Frameworks */,
+				A20000000000000000000082 /* FunctionDefinitions in Frameworks */,
+				A20000000000000000000083 /* Sampling in Frameworks */,
+				A40000000000000000000001 /* PluginSystemMacOS in Frameworks */,
+				F70000000000000000000001 /* PluginSystemGitHub in Frameworks */,
+				F80000000000000000000001 /* PluginSystemPackageTrust in Frameworks */,
+				F90000000000000000000001 /* PluginSystemPackageStore in Frameworks */,
+				F10000000000000000000001 /* PluginSystemPackageRuntime in Frameworks */,
+				A30000000000000000000007 /* NumericalComputation in Frameworks */,
+			);
+		};
+		3CB309D3307BF155007EBA66 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			files = (
+				A10000000000000000000023 /* Formula in Frameworks */,
+				A10000000000000000000045 /* FormulaUIApple in Frameworks */,
+				A10000000000000000000038 /* SymbolicComputation in Frameworks */,
+				A10000000000000000000039 /* PlaneFeatureApple in Frameworks */,
+				A10000000000000000000040 /* MathSemantics in Frameworks */,
+				A10000000000000000000041 /* PlaneFeature in Frameworks */,
+				A10000000000000000000044 /* MathKeyboard in Frameworks */,
+				A10000000000000000000065 /* DataAnalysis in Frameworks */,
+				A10000000000000000000066 /* DocumentModel in Frameworks */,
+				A10000000000000000000067 /* DocumentRuntime in Frameworks */,
+				A10000000000000000000068 /* Persistence in Frameworks */,
+				A20000000000000000000064 /* AudioCreation in Frameworks */,
+				A20000000000000000000065 /* Notebook in Frameworks */,
+				A20000000000000000000075 /* AudioPlayback in Frameworks */,
+				A20000000000000000000081 /* AudioFeature in Frameworks */,
+				A20000000000000000000084 /* FunctionDefinitions in Frameworks */,
+				A20000000000000000000085 /* Sampling in Frameworks */,
+				A30000000000000000000008 /* NumericalComputation in Frameworks */,
+				D50000000000000000000003 /* PluginSystem in Frameworks */,
+				F90000000000000000000003 /* PluginSystemPackageStore in Frameworks */,
+				F10000000000000000000002 /* PluginSystemPackageRuntime in Frameworks */,
+			);
+		};
+		3CB309DD307BF155007EBA66 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			files = (
+			);
+		};
+		FA0000000000000000000012 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			files = (
+				FA0000000000000000000003 /* PluginSystemPackage in Frameworks */,
+				FA0000000000000000000004 /* PluginSystemGitHub in Frameworks */,
+				FA0000000000000000000005 /* PluginSystemPackageTrust in Frameworks */,
+				FA0000000000000000000006 /* PluginSystemPackageStore in Frameworks */,
+				FA0000000000000000000007 /* PluginSystem in Frameworks */,
+				FA0000000000000000000008 /* PluginSystemWire in Frameworks */,
+				FA0000000000000000000009 /* PluginSystemTransport in Frameworks */,
+				FA000000000000000000000A /* PluginSystemWorkflow in Frameworks */,
+				F10000000000000000000003 /* PluginSystemPackageRuntime in Frameworks */,
+				F20000000000000000000001 /* MathSemantics in Frameworks */,
+				F20000000000000000000002 /* SymbolicComputation in Frameworks */,
+				F20000000000000000000003 /* NumericalComputation in Frameworks */,
+			);
+		};
+		FB0000000000000000000012 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			files = (
+			);
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		3CB309BB307BF154007EBA66 = {
+			isa = PBXGroup;
+			children = (
+				3CB309C6307BF154007EBA66 /* eMathica */,
+				3CB309D9307BF155007EBA66 /* eMathicaTests */,
+				FA0000000000000000000002 /* eMathicaPadPluginHost */,
+				FB0000000000000000000002 /* eMathicaPadPluginHostUITests */,
+				A10000000000000000000069 /* eMathica/DataDocumentStore.swift */,
+				A10000000000000000000071 /* eMathica/DataTableDocumentBinaryCodec.swift */,
+				3CB309E3307BF155007EBA66 /* eMathicaUITests */,
+				3CB309C5307BF154007EBA66 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		3CB309C5307BF154007EBA66 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				3CB309C4307BF154007EBA66 /* eMathica.app */,
+				3CB309D6307BF155007EBA66 /* eMathicaTests.xctest */,
+				3CB309E0307BF155007EBA66 /* eMathicaUITests.xctest */,
+				FA0000000000000000000001 /* eMathicaPadPluginHost.app */,
+				FB0000000000000000000001 /* eMathicaPadPluginHostUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		3CB309C3307BF154007EBA66 /* eMathica */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 3CB309E8307BF155007EBA66 /* Build configuration list for PBXNativeTarget "eMathica" */;
+			buildPhases = (
+				3CB309C0307BF154007EBA66 /* Sources */,
+				3CB309C1307BF154007EBA66 /* Frameworks */,
+				3CB309C2307BF154007EBA66 /* Resources */,
+			);
+			buildRules = (
+			);
+			fileSystemSynchronizedGroups = (
+				3CB309C6307BF154007EBA66 /* eMathica */,
+			);
+			name = eMathica;
+			packageProductDependencies = (
+				A10000000000000000000003 /* PlaneFeatureApple */,
+				A10000000000000000000034 /* PlaneFeature */,
+				A10000000000000000000013 /* Formula */,
+				A10000000000000000000015 /* FormulaUI */,
+				A10000000000000000000017 /* FormulaUIApple */,
+				A10000000000000000000021 /* MathKeyboardApple */,
+				A10000000000000000000042 /* MathKeyboard */,
+				A10000000000000000000032 /* MathSemantics */,
+				A10000000000000000000033 /* SymbolicComputation */,
+				A10000000000000000000054 /* DataFeature */,
+				A10000000000000000000055 /* DataAnalysis */,
+				A10000000000000000000056 /* DocumentModel */,
+				A10000000000000000000057 /* DocumentRuntime */,
+				B10000000000000000000050 /* SpaceFeatureApple */,
+				B10000000000000000000053 /* PersistenceFileSystem */,
+				A10000000000000000000058 /* Persistence */,
+				A20000000000000000000062 /* AudioCreation */,
+				A20000000000000000000063 /* Notebook */,
+				A20000000000000000000074 /* AudioPlayback */,
+				A20000000000000000000078 /* AudioFeature */,
+				A20000000000000000000088 /* FunctionDefinitions */,
+				A20000000000000000000089 /* Sampling */,
+				A40000000000000000000003 /* PluginSystemMacOS */,
+				F70000000000000000000002 /* PluginSystemGitHub */,
+				F80000000000000000000002 /* PluginSystemPackageTrust */,
+				F90000000000000000000002 /* PluginSystemPackageStore */,
+				F10000000000000000000010 /* PluginSystemPackageRuntime */,
+				A30000000000000000000005 /* NumericalComputation */,
+			);
+			productName = eMathica;
+			productReference = 3CB309C4307BF154007EBA66 /* eMathica.app */;
+			productType = "com.apple.product-type.application";
+		};
+		3CB309D5307BF155007EBA66 /* eMathicaTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 3CB309EB307BF155007EBA66 /* Build configuration list for PBXNativeTarget "eMathicaTests" */;
+			buildPhases = (
+				3CB309D2307BF155007EBA66 /* Sources */,
+				3CB309D3307BF155007EBA66 /* Frameworks */,
+				3CB309D4307BF155007EBA66 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				3CB309D8307BF155007EBA66 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				3CB309D9307BF155007EBA66 /* eMathicaTests */,
+			);
+			name = eMathicaTests;
+			packageProductDependencies = (
+				A10000000000000000000013 /* Formula */,
+				A10000000000000000000047 /* FormulaUIApple */,
+				A10000000000000000000032 /* MathSemantics */,
+				A10000000000000000000033 /* SymbolicComputation */,
+				A10000000000000000000003 /* PlaneFeatureApple */,
+				A10000000000000000000034 /* PlaneFeature */,
+				A10000000000000000000042 /* MathKeyboard */,
+				A10000000000000000000055 /* DataAnalysis */,
+				A10000000000000000000056 /* DocumentModel */,
+				A10000000000000000000057 /* DocumentRuntime */,
+				A10000000000000000000058 /* Persistence */,
+				A20000000000000000000062 /* AudioCreation */,
+				A20000000000000000000063 /* Notebook */,
+				A20000000000000000000076 /* AudioPlayback */,
+				A20000000000000000000079 /* AudioFeature */,
+				A20000000000000000000088 /* FunctionDefinitions */,
+				A20000000000000000000089 /* Sampling */,
+				A30000000000000000000006 /* NumericalComputation */,
+				D50000000000000000000004 /* PluginSystem */,
+				F90000000000000000000004 /* PluginSystemPackageStore */,
+				F10000000000000000000011 /* PluginSystemPackageRuntime */,
+			);
+			productName = eMathicaTests;
+			productReference = 3CB309D6307BF155007EBA66 /* eMathicaTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		3CB309DF307BF155007EBA66 /* eMathicaUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 3CB309EE307BF155007EBA66 /* Build configuration list for PBXNativeTarget "eMathicaUITests" */;
+			buildPhases = (
+				3CB309DC307BF155007EBA66 /* Sources */,
+				3CB309DD307BF155007EBA66 /* Frameworks */,
+				3CB309DE307BF155007EBA66 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				3CB309E2307BF155007EBA66 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				3CB309E3307BF155007EBA66 /* eMathicaUITests */,
+			);
+			name = eMathicaUITests;
+			productName = eMathicaUITests;
+			productReference = 3CB309E0307BF155007EBA66 /* eMathicaUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		FA0000000000000000000010 /* eMathicaPadPluginHost */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = FA0000000000000000000030 /* Build configuration list for PBXNativeTarget "eMathicaPadPluginHost" */;
+			buildPhases = (
+				FA0000000000000000000011 /* Sources */,
+				FA0000000000000000000012 /* Frameworks */,
+				FA0000000000000000000013 /* Resources */,
+			);
+			buildRules = (
+			);
+			fileSystemSynchronizedGroups = (
+				FA0000000000000000000002 /* eMathicaPadPluginHost */,
+			);
+			name = eMathicaPadPluginHost;
+			packageProductDependencies = (
+				FA0000000000000000000020 /* PluginSystemPackage */,
+				FA0000000000000000000021 /* PluginSystemGitHub */,
+				FA0000000000000000000022 /* PluginSystemPackageTrust */,
+				FA0000000000000000000023 /* PluginSystemPackageStore */,
+				FA0000000000000000000024 /* PluginSystem */,
+				FA0000000000000000000025 /* PluginSystemWire */,
+				FA0000000000000000000026 /* PluginSystemTransport */,
+				FA0000000000000000000027 /* PluginSystemWorkflow */,
+				F10000000000000000000012 /* PluginSystemPackageRuntime */,
+				A10000000000000000000032 /* MathSemantics */,
+				A10000000000000000000033 /* SymbolicComputation */,
+				A30000000000000000000005 /* NumericalComputation */,
+			);
+			productName = eMathicaPadPluginHost;
+			productReference = FA0000000000000000000001 /* eMathicaPadPluginHost.app */;
+			productType = "com.apple.product-type.application";
+		};
+		FB0000000000000000000010 /* eMathicaPadPluginHostUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = FB0000000000000000000030 /* Build configuration list for PBXNativeTarget "eMathicaPadPluginHostUITests" */;
+			buildPhases = (
+				FB0000000000000000000011 /* Sources */,
+				FB0000000000000000000012 /* Frameworks */,
+				FB0000000000000000000013 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				FB0000000000000000000014 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				FB0000000000000000000002 /* eMathicaPadPluginHostUITests */,
+			);
+			name = eMathicaPadPluginHostUITests;
+			productName = eMathicaPadPluginHostUITests;
+			productReference = FB0000000000000000000001 /* eMathicaPadPluginHostUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		3CB309BC307BF154007EBA66 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2700;
+				LastUpgradeCheck = 2720;
+				TargetAttributes = {
+					3CB309C3307BF154007EBA66 = {
+						CreatedOnToolsVersion = 27.0;
+					};
+					3CB309D5307BF155007EBA66 = {
+						CreatedOnToolsVersion = 27.0;
+						TestTargetID = 3CB309C3307BF154007EBA66;
+					};
+					3CB309DF307BF155007EBA66 = {
+						CreatedOnToolsVersion = 27.0;
+						TestTargetID = 3CB309C3307BF154007EBA66;
+					};
+					FA0000000000000000000010 = {
+						CreatedOnToolsVersion = 27.2;
+					};
+					FB0000000000000000000010 = {
+						CreatedOnToolsVersion = 27.2;
+						TestTargetID = FA0000000000000000000010;
+					};
+				};
+			};
+			buildConfigurationList = 3CB309BF307BF154007EBA66 /* Build configuration list for PBXProject "eMathica" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 3CB309BB307BF154007EBA66;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				A10000000000000000000001 /* XCLocalSwiftPackageReference "../02-Packages/PlaneFeature" */,
+				A10000000000000000000010 /* XCLocalSwiftPackageReference "../02-Packages/Formula" */,
+				A10000000000000000000011 /* XCLocalSwiftPackageReference "../02-Packages/FormulaUI" */,
+				A10000000000000000000022 /* XCLocalSwiftPackageReference "../02-Packages/MathKeyboard" */,
+				A10000000000000000000030 /* XCLocalSwiftPackageReference "../02-Packages/MathSemantics" */,
+				A10000000000000000000031 /* XCLocalSwiftPackageReference "../02-Packages/SymbolicComputation" */,
+				A10000000000000000000050 /* XCLocalSwiftPackageReference "../02-Packages/DataFeature" */,
+				A10000000000000000000051 /* XCLocalSwiftPackageReference "../02-Packages/DataAnalysis" */,
+				A10000000000000000000052 /* XCLocalSwiftPackageReference "../02-Packages/Document" */,
+				B10000000000000000000049 /* XCLocalSwiftPackageReference "../02-Packages/SpaceFeature" */,
+				A10000000000000000000053 /* XCLocalSwiftPackageReference "../02-Packages/Persistence" */,
+				A20000000000000000000066 /* XCLocalSwiftPackageReference "../02-Packages/AudioCreation" */,
+				A20000000000000000000067 /* XCLocalSwiftPackageReference "../02-Packages/Notebook" */,
+				A20000000000000000000072 /* XCLocalSwiftPackageReference "../02-Packages/AudioPlayback" */,
+				A20000000000000000000077 /* XCLocalSwiftPackageReference "../02-Packages/AudioFeature" */,
+				A20000000000000000000086 /* XCLocalSwiftPackageReference "../02-Packages/FunctionDefinitions" */,
+				A20000000000000000000087 /* XCLocalSwiftPackageReference "../02-Packages/Sampling" */,
+				A30000000000000000000002 /* XCLocalSwiftPackageReference "../02-Packages/PluginSystem" */,
+				A30000000000000000000004 /* XCLocalSwiftPackageReference "../02-Packages/NumericalComputation" */,
+				A30000000000000000000010 /* XCLocalSwiftPackageReference "../02-Packages/ProductUI" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 3CB309C5307BF154007EBA66 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				3CB309C3307BF154007EBA66 /* eMathica */,
+				3CB309D5307BF155007EBA66 /* eMathicaTests */,
+				3CB309DF307BF155007EBA66 /* eMathicaUITests */,
+				FA0000000000000000000010 /* eMathicaPadPluginHost */,
+				FB0000000000000000000010 /* eMathicaPadPluginHostUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		3CB309C2307BF154007EBA66 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			files = (
+			);
+		};
+		3CB309D4307BF155007EBA66 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			files = (
+			);
+		};
+		3CB309DE307BF155007EBA66 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			files = (
+			);
+		};
+		FA0000000000000000000013 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			files = (
+			);
+		};
+		FB0000000000000000000013 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			files = (
+			);
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		3CB309C0307BF154007EBA66 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			files = (
+			);
+		};
+		3CB309D2307BF155007EBA66 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			files = (
+				A10000000000000000000064 /* eMathica/DataDocumentStore.swift in Sources */,
+				A10000000000000000000070 /* eMathica/DataTableDocumentBinaryCodec.swift in Sources */,
+			);
+		};
+		3CB309DC307BF155007EBA66 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			files = (
+			);
+		};
+		FA0000000000000000000011 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			files = (
+			);
+		};
+		FB0000000000000000000011 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			files = (
+			);
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		3CB309D8307BF155007EBA66 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 3CB309C3307BF154007EBA66 /* eMathica */;
+			targetProxy = 3CB309D7307BF155007EBA66 /* PBXContainerItemProxy */;
+		};
+		3CB309E2307BF155007EBA66 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 3CB309C3307BF154007EBA66 /* eMathica */;
+			targetProxy = 3CB309E1307BF155007EBA66 /* PBXContainerItemProxy */;
+		};
+		FB0000000000000000000014 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = FA0000000000000000000010 /* eMathicaPadPluginHost */;
+			targetProxy = FB0000000000000000000003 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		3CB309E6307BF155007EBA66 /* Debug configuration for PBXProject "eMathica" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEAD_CODE_STRIPPING = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = T33L2DY7RG;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		3CB309E7307BF155007EBA66 /* Release configuration for PBXProject "eMathica" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEAD_CODE_STRIPPING = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = T33L2DY7RG;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				SDKROOT = macosx;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_COMPILATION_MODE = wholemodule;
+			};
+			name = Release;
+		};
+		3CB309E9307BF155007EBA66 /* Debug configuration for PBXNativeTarget "eMathica" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
+				CODE_SIGN_ENTITLEMENTS = eMathica/eMathica.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEAD_CODE_STRIPPING = YES;
+				DEVELOPMENT_TEAM = T33L2DY7RG;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_PREVIEWS = YES;
+				ENABLE_USER_SELECTED_FILES = readwrite;
+				EX_ENABLE_EXTENSION_POINT_GENERATION = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = eMathica.eMathica;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				REGISTER_APP_GROUPS = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		3CB309EA307BF155007EBA66 /* Release configuration for PBXNativeTarget "eMathica" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
+				CODE_SIGN_ENTITLEMENTS = eMathica/eMathica.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEAD_CODE_STRIPPING = YES;
+				DEVELOPMENT_TEAM = T33L2DY7RG;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_PREVIEWS = YES;
+				ENABLE_USER_SELECTED_FILES = readwrite;
+				EX_ENABLE_EXTENSION_POINT_GENERATION = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = eMathica.eMathica;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				REGISTER_APP_GROUPS = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		3CB309EC307BF155007EBA66 /* Debug configuration for PBXNativeTarget "eMathicaTests" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEAD_CODE_STRIPPING = YES;
+				DEVELOPMENT_TEAM = T33L2DY7RG;
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = eMathica.eMathicaTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/eMathica.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/eMathica";
+			};
+			name = Debug;
+		};
+		3CB309ED307BF155007EBA66 /* Release configuration for PBXNativeTarget "eMathicaTests" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEAD_CODE_STRIPPING = YES;
+				DEVELOPMENT_TEAM = T33L2DY7RG;
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = eMathica.eMathicaTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/eMathica.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/eMathica";
+			};
+			name = Release;
+		};
+		3CB309EF307BF155007EBA66 /* Debug configuration for PBXNativeTarget "eMathicaUITests" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEAD_CODE_STRIPPING = YES;
+				DEVELOPMENT_TEAM = T33L2DY7RG;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = eMathica.eMathicaUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TEST_TARGET_NAME = eMathica;
+			};
+			name = Debug;
+		};
+		3CB309F0307BF155007EBA66 /* Release configuration for PBXNativeTarget "eMathicaUITests" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEAD_CODE_STRIPPING = YES;
+				DEVELOPMENT_TEAM = T33L2DY7RG;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = eMathica.eMathicaUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TEST_TARGET_NAME = eMathica;
+			};
+			name = Release;
+		};
+		FA0000000000000000000031 /* Debug configuration for PBXNativeTarget "eMathicaPadPluginHost" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = T33L2DY7RG;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "eMathicaPadPluginHost-Info.plist";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = cc.nightcreek.eMathica.padpluginhost;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 2;
+			};
+			name = Debug;
+		};
+		FA0000000000000000000032 /* Release configuration for PBXNativeTarget "eMathicaPadPluginHost" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = T33L2DY7RG;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "eMathicaPadPluginHost-Info.plist";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = cc.nightcreek.eMathica.padpluginhost;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 2;
+			};
+			name = Release;
+		};
+		FB0000000000000000000031 /* Debug configuration for PBXNativeTarget "eMathicaPadPluginHostUITests" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = T33L2DY7RG;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = cc.nightcreek.eMathica.padpluginhostuitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 2;
+				TEST_TARGET_NAME = eMathicaPadPluginHost;
+			};
+			name = Debug;
+		};
+		FB0000000000000000000032 /* Release configuration for PBXNativeTarget "eMathicaPadPluginHostUITests" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = T33L2DY7RG;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = cc.nightcreek.eMathica.padpluginhostuitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 2;
+				TEST_TARGET_NAME = eMathicaPadPluginHost;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		3CB309BF307BF154007EBA66 /* Build configuration list for PBXProject "eMathica" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				3CB309E6307BF155007EBA66 /* Debug configuration for PBXProject "eMathica" */,
+				3CB309E7307BF155007EBA66 /* Release configuration for PBXProject "eMathica" */,
+			);
+			defaultConfigurationName = Release;
+		};
+		3CB309E8307BF155007EBA66 /* Build configuration list for PBXNativeTarget "eMathica" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				3CB309E9307BF155007EBA66 /* Debug configuration for PBXNativeTarget "eMathica" */,
+				3CB309EA307BF155007EBA66 /* Release configuration for PBXNativeTarget "eMathica" */,
+			);
+			defaultConfigurationName = Release;
+		};
+		3CB309EB307BF155007EBA66 /* Build configuration list for PBXNativeTarget "eMathicaTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				3CB309EC307BF155007EBA66 /* Debug configuration for PBXNativeTarget "eMathicaTests" */,
+				3CB309ED307BF155007EBA66 /* Release configuration for PBXNativeTarget "eMathicaTests" */,
+			);
+			defaultConfigurationName = Release;
+		};
+		3CB309EE307BF155007EBA66 /* Build configuration list for PBXNativeTarget "eMathicaUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				3CB309EF307BF155007EBA66 /* Debug configuration for PBXNativeTarget "eMathicaUITests" */,
+				3CB309F0307BF155007EBA66 /* Release configuration for PBXNativeTarget "eMathicaUITests" */,
+			);
+			defaultConfigurationName = Release;
+		};
+		FA0000000000000000000030 /* Build configuration list for PBXNativeTarget "eMathicaPadPluginHost" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				FA0000000000000000000031 /* Debug configuration for PBXNativeTarget "eMathicaPadPluginHost" */,
+				FA0000000000000000000032 /* Release configuration for PBXNativeTarget "eMathicaPadPluginHost" */,
+			);
+			defaultConfigurationName = Release;
+		};
+		FB0000000000000000000030 /* Build configuration list for PBXNativeTarget "eMathicaPadPluginHostUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				FB0000000000000000000031 /* Debug configuration for PBXNativeTarget "eMathicaPadPluginHostUITests" */,
+				FB0000000000000000000032 /* Release configuration for PBXNativeTarget "eMathicaPadPluginHostUITests" */,
+			);
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		A10000000000000000000001 /* XCLocalSwiftPackageReference "../02-Packages/PlaneFeature" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../02-Packages/PlaneFeature";
+		};
+		A10000000000000000000010 /* XCLocalSwiftPackageReference "../02-Packages/Formula" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../02-Packages/Formula";
+		};
+		A10000000000000000000011 /* XCLocalSwiftPackageReference "../02-Packages/FormulaUI" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../02-Packages/FormulaUI";
+		};
+		A10000000000000000000022 /* XCLocalSwiftPackageReference "../02-Packages/MathKeyboard" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../02-Packages/MathKeyboard";
+		};
+		A10000000000000000000030 /* XCLocalSwiftPackageReference "../02-Packages/MathSemantics" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../02-Packages/MathSemantics";
+		};
+		A10000000000000000000031 /* XCLocalSwiftPackageReference "../02-Packages/SymbolicComputation" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../02-Packages/SymbolicComputation";
+		};
+		A10000000000000000000050 /* XCLocalSwiftPackageReference "../02-Packages/DataFeature" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../02-Packages/DataFeature";
+		};
+		A10000000000000000000051 /* XCLocalSwiftPackageReference "../02-Packages/DataAnalysis" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../02-Packages/DataAnalysis";
+		};
+		A10000000000000000000052 /* XCLocalSwiftPackageReference "../02-Packages/Document" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../02-Packages/Document";
+		};
+		A10000000000000000000053 /* XCLocalSwiftPackageReference "../02-Packages/Persistence" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../02-Packages/Persistence";
+		};
+		A20000000000000000000066 /* XCLocalSwiftPackageReference "../02-Packages/AudioCreation" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../02-Packages/AudioCreation";
+		};
+		A20000000000000000000067 /* XCLocalSwiftPackageReference "../02-Packages/Notebook" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../02-Packages/Notebook";
+		};
+		A20000000000000000000072 /* XCLocalSwiftPackageReference "../02-Packages/AudioPlayback" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../02-Packages/AudioPlayback";
+		};
+		A20000000000000000000077 /* XCLocalSwiftPackageReference "../02-Packages/AudioFeature" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../02-Packages/AudioFeature";
+		};
+		A20000000000000000000086 /* XCLocalSwiftPackageReference "../02-Packages/FunctionDefinitions" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../02-Packages/FunctionDefinitions";
+		};
+		A20000000000000000000087 /* XCLocalSwiftPackageReference "../02-Packages/Sampling" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../02-Packages/Sampling";
+		};
+		A30000000000000000000002 /* XCLocalSwiftPackageReference "../02-Packages/PluginSystem" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../02-Packages/PluginSystem";
+		};
+		A30000000000000000000004 /* XCLocalSwiftPackageReference "../02-Packages/NumericalComputation" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../02-Packages/NumericalComputation";
+		};
+		A30000000000000000000010 /* XCLocalSwiftPackageReference "../02-Packages/ProductUI" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../02-Packages/ProductUI";
+		};
+		B10000000000000000000049 /* XCLocalSwiftPackageReference "../02-Packages/SpaceFeature" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../02-Packages/SpaceFeature";
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		A10000000000000000000003 /* PlaneFeatureApple */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000000000000000000001 /* XCLocalSwiftPackageReference "../02-Packages/PlaneFeature" */;
+			productName = PlaneFeatureApple;
+		};
+		A10000000000000000000013 /* Formula */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000000000000000000010 /* XCLocalSwiftPackageReference "../02-Packages/Formula" */;
+			productName = Formula;
+		};
+		A10000000000000000000015 /* FormulaUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000000000000000000011 /* XCLocalSwiftPackageReference "../02-Packages/FormulaUI" */;
+			productName = FormulaUI;
+		};
+		A10000000000000000000017 /* FormulaUIApple */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000000000000000000011 /* XCLocalSwiftPackageReference "../02-Packages/FormulaUI" */;
+			productName = FormulaUIApple;
+		};
+		A10000000000000000000021 /* MathKeyboardApple */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000000000000000000022 /* XCLocalSwiftPackageReference "../02-Packages/MathKeyboard" */;
+			productName = MathKeyboardApple;
+		};
+		A10000000000000000000032 /* MathSemantics */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000000000000000000030 /* XCLocalSwiftPackageReference "../02-Packages/MathSemantics" */;
+			productName = MathSemantics;
+		};
+		A10000000000000000000033 /* SymbolicComputation */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000000000000000000031 /* XCLocalSwiftPackageReference "../02-Packages/SymbolicComputation" */;
+			productName = SymbolicComputation;
+		};
+		A10000000000000000000034 /* PlaneFeature */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000000000000000000001 /* XCLocalSwiftPackageReference "../02-Packages/PlaneFeature" */;
+			productName = PlaneFeature;
+		};
+		A10000000000000000000042 /* MathKeyboard */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000000000000000000022 /* XCLocalSwiftPackageReference "../02-Packages/MathKeyboard" */;
+			productName = MathKeyboard;
+		};
+		A10000000000000000000047 /* FormulaUIApple */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000000000000000000011 /* XCLocalSwiftPackageReference "../02-Packages/FormulaUI" */;
+			productName = FormulaUIApple;
+		};
+		A10000000000000000000054 /* DataFeature */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000000000000000000050 /* XCLocalSwiftPackageReference "../02-Packages/DataFeature" */;
+			productName = DataFeature;
+		};
+		A10000000000000000000055 /* DataAnalysis */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000000000000000000051 /* XCLocalSwiftPackageReference "../02-Packages/DataAnalysis" */;
+			productName = DataAnalysis;
+		};
+		A10000000000000000000056 /* DocumentModel */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000000000000000000052 /* XCLocalSwiftPackageReference "../02-Packages/Document" */;
+			productName = DocumentModel;
+		};
+		A10000000000000000000057 /* DocumentRuntime */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000000000000000000052 /* XCLocalSwiftPackageReference "../02-Packages/Document" */;
+			productName = DocumentRuntime;
+		};
+		A10000000000000000000058 /* Persistence */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000000000000000000053 /* XCLocalSwiftPackageReference "../02-Packages/Persistence" */;
+			productName = Persistence;
+		};
+		A20000000000000000000062 /* AudioCreation */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A20000000000000000000066 /* XCLocalSwiftPackageReference "../02-Packages/AudioCreation" */;
+			productName = AudioCreation;
+		};
+		A20000000000000000000063 /* Notebook */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A20000000000000000000067 /* XCLocalSwiftPackageReference "../02-Packages/Notebook" */;
+			productName = Notebook;
+		};
+		A20000000000000000000074 /* AudioPlayback */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A20000000000000000000072 /* XCLocalSwiftPackageReference "../02-Packages/AudioPlayback" */;
+			productName = AudioPlayback;
+		};
+		A20000000000000000000076 /* AudioPlayback */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A20000000000000000000072 /* XCLocalSwiftPackageReference "../02-Packages/AudioPlayback" */;
+			productName = AudioPlayback;
+		};
+		A20000000000000000000078 /* AudioFeature */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A20000000000000000000077 /* XCLocalSwiftPackageReference "../02-Packages/AudioFeature" */;
+			productName = AudioFeature;
+		};
+		A20000000000000000000079 /* AudioFeature */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A20000000000000000000077 /* XCLocalSwiftPackageReference "../02-Packages/AudioFeature" */;
+			productName = AudioFeature;
+		};
+		A20000000000000000000088 /* FunctionDefinitions */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A20000000000000000000086 /* XCLocalSwiftPackageReference "../02-Packages/FunctionDefinitions" */;
+			productName = FunctionDefinitions;
+		};
+		A20000000000000000000089 /* Sampling */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A20000000000000000000087 /* XCLocalSwiftPackageReference "../02-Packages/Sampling" */;
+			productName = Sampling;
+		};
+		A30000000000000000000005 /* NumericalComputation */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A30000000000000000000004 /* XCLocalSwiftPackageReference "../02-Packages/NumericalComputation" */;
+			productName = NumericalComputation;
+		};
+		A30000000000000000000006 /* NumericalComputation */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A30000000000000000000004 /* XCLocalSwiftPackageReference "../02-Packages/NumericalComputation" */;
+			productName = NumericalComputation;
+		};
+		A40000000000000000000003 /* PluginSystemMacOS */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A30000000000000000000002 /* XCLocalSwiftPackageReference "../02-Packages/PluginSystem" */;
+			productName = PluginSystemMacOS;
+		};
+		B10000000000000000000050 /* SpaceFeatureApple */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = B10000000000000000000049 /* XCLocalSwiftPackageReference "../02-Packages/SpaceFeature" */;
+			productName = SpaceFeatureApple;
+		};
+		B10000000000000000000053 /* PersistenceFileSystem */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000000000000000000053 /* XCLocalSwiftPackageReference "../02-Packages/Persistence" */;
+			productName = PersistenceFileSystem;
+		};
+		D50000000000000000000004 /* PluginSystem */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A30000000000000000000002 /* XCLocalSwiftPackageReference "../02-Packages/PluginSystem" */;
+			productName = PluginSystem;
+		};
+		F10000000000000000000010 /* PluginSystemPackageRuntime */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A30000000000000000000002 /* XCLocalSwiftPackageReference "../02-Packages/PluginSystem" */;
+			productName = PluginSystemPackageRuntime;
+		};
+		F10000000000000000000011 /* PluginSystemPackageRuntime */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A30000000000000000000002 /* XCLocalSwiftPackageReference "../02-Packages/PluginSystem" */;
+			productName = PluginSystemPackageRuntime;
+		};
+		F10000000000000000000012 /* PluginSystemPackageRuntime */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A30000000000000000000002 /* XCLocalSwiftPackageReference "../02-Packages/PluginSystem" */;
+			productName = PluginSystemPackageRuntime;
+		};
+		F70000000000000000000002 /* PluginSystemGitHub */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A30000000000000000000002 /* XCLocalSwiftPackageReference "../02-Packages/PluginSystem" */;
+			productName = PluginSystemGitHub;
+		};
+		F80000000000000000000002 /* PluginSystemPackageTrust */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A30000000000000000000002 /* XCLocalSwiftPackageReference "../02-Packages/PluginSystem" */;
+			productName = PluginSystemPackageTrust;
+		};
+		F90000000000000000000002 /* PluginSystemPackageStore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A30000000000000000000002 /* XCLocalSwiftPackageReference "../02-Packages/PluginSystem" */;
+			productName = PluginSystemPackageStore;
+		};
+		F90000000000000000000004 /* PluginSystemPackageStore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A30000000000000000000002 /* XCLocalSwiftPackageReference "../02-Packages/PluginSystem" */;
+			productName = PluginSystemPackageStore;
+		};
+		FA0000000000000000000020 /* PluginSystemPackage */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A30000000000000000000002 /* XCLocalSwiftPackageReference "../02-Packages/PluginSystem" */;
+			productName = PluginSystemPackage;
+		};
+		FA0000000000000000000021 /* PluginSystemGitHub */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A30000000000000000000002 /* XCLocalSwiftPackageReference "../02-Packages/PluginSystem" */;
+			productName = PluginSystemGitHub;
+		};
+		FA0000000000000000000022 /* PluginSystemPackageTrust */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A30000000000000000000002 /* XCLocalSwiftPackageReference "../02-Packages/PluginSystem" */;
+			productName = PluginSystemPackageTrust;
+		};
+		FA0000000000000000000023 /* PluginSystemPackageStore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A30000000000000000000002 /* XCLocalSwiftPackageReference "../02-Packages/PluginSystem" */;
+			productName = PluginSystemPackageStore;
+		};
+		FA0000000000000000000024 /* PluginSystem */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A30000000000000000000002 /* XCLocalSwiftPackageReference "../02-Packages/PluginSystem" */;
+			productName = PluginSystem;
+		};
+		FA0000000000000000000025 /* PluginSystemWire */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A30000000000000000000002 /* XCLocalSwiftPackageReference "../02-Packages/PluginSystem" */;
+			productName = PluginSystemWire;
+		};
+		FA0000000000000000000026 /* PluginSystemTransport */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A30000000000000000000002 /* XCLocalSwiftPackageReference "../02-Packages/PluginSystem" */;
+			productName = PluginSystemTransport;
+		};
+		FA0000000000000000000027 /* PluginSystemWorkflow */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A30000000000000000000002 /* XCLocalSwiftPackageReference "../02-Packages/PluginSystem" */;
+			productName = PluginSystemWorkflow;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 3CB309BC307BF154007EBA66 /* Project object */;
+	validationLevel = 1;
+}

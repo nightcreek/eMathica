@@ -1,0 +1,348 @@
+{
+  "schema_version": 1,
+  "status": "DRAFT_NOT_IMPLEMENTED",
+  "description": "Proposed direct source dependency allowlist. Publication flows and inverse consumer links are not source dependencies. Does not create actual packages.",
+  "packages": [
+    {
+      "name": "MathSemantics",
+      "family": "eMathica",
+      "path": "packages/MathSemantics/Design.md",
+      "status": "DRAFT",
+      "allowed_source_dependencies": []
+    },
+    {
+      "name": "FormulaModel",
+      "family": "eMathica",
+      "path": "packages/FormulaModel/Design.md",
+      "status": "DRAFT",
+      "allowed_source_dependencies": []
+    },
+    {
+      "name": "FormulaEditing",
+      "family": "eMathica",
+      "path": "packages/FormulaEditing/Design.md",
+      "status": "DRAFT",
+      "allowed_source_dependencies": [
+        "FormulaModel"
+      ]
+    },
+    {
+      "name": "FormulaLayout",
+      "family": "eMathica",
+      "path": "packages/FormulaLayout/Design.md",
+      "status": "DRAFT",
+      "allowed_source_dependencies": [
+        "FormulaModel"
+      ]
+    },
+    {
+      "name": "FormulaInterpretation",
+      "family": "eMathica",
+      "path": "packages/FormulaInterpretation/Design.md",
+      "status": "DRAFT",
+      "allowed_source_dependencies": [
+        "FormulaModel",
+        "MathSemantics"
+      ]
+    },
+    {
+      "name": "Geometry",
+      "family": "eMathica",
+      "path": "packages/Geometry/Design.md",
+      "status": "DRAFT",
+      "allowed_source_dependencies": [
+        "MathSemantics"
+      ]
+    },
+    {
+      "name": "SymbolicComputation",
+      "family": "eMathica",
+      "path": "packages/SymbolicComputation/Design.md",
+      "status": "DRAFT",
+      "allowed_source_dependencies": [
+        "MathSemantics"
+      ]
+    },
+    {
+      "name": "NumericalComputation",
+      "family": "eMathica",
+      "path": "packages/NumericalComputation/Design.md",
+      "status": "DRAFT",
+      "allowed_source_dependencies": [
+        "MathSemantics"
+      ]
+    },
+    {
+      "name": "Sampling",
+      "family": "eMathica",
+      "path": "packages/Sampling/Design.md",
+      "status": "DRAFT",
+      "allowed_source_dependencies": [
+        "MathSemantics",
+        "Geometry"
+      ]
+    },
+    {
+      "name": "DocumentModel",
+      "family": "eMathica",
+      "path": "packages/DocumentModel/Design.md",
+      "status": "DRAFT",
+      "allowed_source_dependencies": []
+    },
+    {
+      "name": "DocumentRuntime",
+      "family": "eMathica",
+      "path": "packages/DocumentRuntime/Design.md",
+      "status": "DRAFT",
+      "allowed_source_dependencies": [
+        "DocumentModel"
+      ]
+    },
+    {
+      "name": "Presentation",
+      "family": "eMathica",
+      "path": "packages/Presentation/Design.md",
+      "status": "DRAFT",
+      "allowed_source_dependencies": [
+        "DocumentModel"
+      ]
+    },
+    {
+      "name": "Projection",
+      "family": "eMathica",
+      "path": "packages/Projection/Design.md",
+      "status": "DRAFT",
+      "allowed_source_dependencies": [
+        "MathSemantics",
+        "Geometry",
+        "Presentation",
+        "Sampling"
+      ]
+    },
+    {
+      "name": "Rendering",
+      "family": "eMathica",
+      "path": "packages/Rendering/Design.md",
+      "status": "DRAFT",
+      "allowed_source_dependencies": [
+        "Projection"
+      ]
+    },
+    {
+      "name": "Persistence",
+      "family": "eMathica",
+      "path": "packages/Persistence/Design.md",
+      "status": "DRAFT",
+      "allowed_source_dependencies": [
+        "DocumentModel"
+      ]
+    },
+    {
+      "name": "Export",
+      "family": "eMathica",
+      "path": "packages/Export/Design.md",
+      "status": "DRAFT",
+      "allowed_source_dependencies": [
+        "DocumentModel",
+        "Presentation"
+      ]
+    },
+    {
+      "name": "Command",
+      "family": "eMathica",
+      "path": "packages/Command/Design.md",
+      "status": "DRAFT",
+      "allowed_source_dependencies": []
+    },
+    {
+      "name": "NotebookModel",
+      "family": "eMathica",
+      "path": "packages/NotebookModel/Design.md",
+      "status": "DRAFT",
+      "allowed_source_dependencies": [
+        "FormulaModel",
+        "DocumentModel",
+        "Presentation"
+      ]
+    },
+    {
+      "name": "ProductUI",
+      "family": "eMathica",
+      "path": "packages/ProductUI/Design.md",
+      "status": "DRAFT",
+      "allowed_source_dependencies": []
+    },
+    {
+      "name": "MathInputUI",
+      "family": "eMathica",
+      "path": "packages/MathInputUI/Design.md",
+      "status": "DRAFT",
+      "allowed_source_dependencies": [
+        "FormulaModel",
+        "FormulaEditing",
+        "FormulaLayout",
+        "ProductUI"
+      ]
+    },
+    {
+      "name": "RecognitionRuntime",
+      "family": "eMathica",
+      "path": "packages/RecognitionRuntime/Design.md",
+      "status": "DRAFT",
+      "allowed_source_dependencies": [
+        "FormulaModel"
+      ]
+    },
+    {
+      "name": "PlaneFeature",
+      "family": "eMathica",
+      "path": "packages/PlaneFeature/Design.md",
+      "status": "DRAFT",
+      "allowed_source_dependencies": [
+        "MathSemantics",
+        "FormulaModel",
+        "FormulaInterpretation",
+        "Geometry",
+        "SymbolicComputation",
+        "NumericalComputation",
+        "Sampling",
+        "DocumentModel",
+        "DocumentRuntime",
+        "Presentation",
+        "Projection",
+        "Rendering",
+        "Command",
+        "MathInputUI",
+        "ProductUI"
+      ]
+    },
+    {
+      "name": "NotebookFeature",
+      "family": "eMathica",
+      "path": "packages/NotebookFeature/Design.md",
+      "status": "DRAFT",
+      "allowed_source_dependencies": [
+        "NotebookModel",
+        "FormulaModel",
+        "FormulaInterpretation",
+        "MathSemantics",
+        "SymbolicComputation",
+        "NumericalComputation",
+        "DocumentModel",
+        "DocumentRuntime",
+        "Presentation",
+        "Projection",
+        "Rendering",
+        "Command",
+        "MathInputUI",
+        "ProductUI"
+      ]
+    },
+    {
+      "name": "SpaceFeature",
+      "family": "eMathica",
+      "path": "packages/SpaceFeature/Design.md",
+      "status": "DRAFT",
+      "allowed_source_dependencies": [
+        "MathSemantics",
+        "FormulaInterpretation",
+        "Geometry",
+        "NumericalComputation",
+        "Sampling",
+        "DocumentModel",
+        "DocumentRuntime",
+        "Presentation",
+        "Projection",
+        "Rendering",
+        "Command",
+        "MathInputUI",
+        "ProductUI"
+      ]
+    },
+    {
+      "name": "OpenMathInkSchema",
+      "family": "ecosystem",
+      "path": "ecosystem/OpenMathInkSchema/Design.md",
+      "status": "DRAFT",
+      "allowed_source_dependencies": []
+    },
+    {
+      "name": "OpenMathInkPipeline",
+      "family": "ecosystem",
+      "path": "ecosystem/OpenMathInkPipeline/Design.md",
+      "status": "DRAFT",
+      "allowed_source_dependencies": [
+        "OpenMathInkSchema"
+      ]
+    },
+    {
+      "name": "OpenMathInkCollector",
+      "family": "ecosystem",
+      "path": "ecosystem/OpenMathInkCollector/Design.md",
+      "status": "DRAFT",
+      "allowed_source_dependencies": [
+        "OpenMathInkSchema",
+        "FormulaModel",
+        "FormulaEditing",
+        "FormulaLayout"
+      ]
+    },
+    {
+      "name": "WriterGlyphSchema",
+      "family": "ecosystem",
+      "path": "ecosystem/WriterGlyphSchema/Design.md",
+      "status": "DRAFT",
+      "allowed_source_dependencies": []
+    },
+    {
+      "name": "WriterGlyphPipeline",
+      "family": "ecosystem",
+      "path": "ecosystem/WriterGlyphPipeline/Design.md",
+      "status": "DRAFT",
+      "allowed_source_dependencies": [
+        "WriterGlyphSchema"
+      ]
+    },
+    {
+      "name": "WriterGlyphCollector",
+      "family": "ecosystem",
+      "path": "ecosystem/WriterGlyphCollector/Design.md",
+      "status": "DRAFT",
+      "allowed_source_dependencies": [
+        "WriterGlyphSchema"
+      ]
+    },
+    {
+      "name": "HandwritingRecognition",
+      "family": "ecosystem",
+      "path": "ecosystem/HandwritingRecognition/Design.md",
+      "status": "DRAFT",
+      "allowed_source_dependencies": [
+        "OpenMathInkSchema"
+      ]
+    },
+    {
+      "name": "HandwritingGeneration",
+      "family": "ecosystem",
+      "path": "ecosystem/HandwritingGeneration/Design.md",
+      "status": "DRAFT",
+      "allowed_source_dependencies": [
+        "WriterGlyphSchema"
+      ]
+    },
+    {
+      "name": "OCR",
+      "family": "ecosystem",
+      "path": "ecosystem/OCR/Design.md",
+      "status": "RESERVED",
+      "allowed_source_dependencies": []
+    },
+    {
+      "name": "TTS",
+      "family": "ecosystem",
+      "path": "ecosystem/TTS/Design.md",
+      "status": "RESERVED",
+      "allowed_source_dependencies": []
+    }
+  ]
+}
