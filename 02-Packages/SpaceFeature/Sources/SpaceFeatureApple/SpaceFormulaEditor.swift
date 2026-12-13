@@ -349,12 +349,12 @@ enum SpacePointerSelection {
 }
 
 @MainActor
-final class SpaceFormulaEditorModel: ObservableObject {
-    @Published private(set) var formula: Formula
-    @Published private(set) var layout: CoreTextFormulaLayout
-    @Published private(set) var activeRunText: String?
-    @Published private(set) var caretRect: LayoutRect?
-    @Published private(set) var selectionRects: [LayoutRect] = []
+public final class SpaceFormulaEditorModel: ObservableObject {
+    @Published public private(set) var formula: Formula
+    @Published public private(set) var layout: CoreTextFormulaLayout
+    @Published public private(set) var activeRunText: String?
+    @Published public private(set) var caretRect: LayoutRect?
+    @Published public private(set) var selectionRects: [LayoutRect] = []
     var accessibilityValue: String {
         if let activeRunText, !activeRunText.isEmpty {
             return "Pending input: \(activeRunText)"
@@ -371,7 +371,7 @@ final class SpaceFormulaEditorModel: ObservableObject {
     private var redoStack: [Formula] = []
     private let historyLimit = 100
 
-    init(formula: Formula) throws {
+    public init(formula: Formula) throws {
         self.formula = formula
         let font = try CoreTextFormulaFont.xitsMath(size: 28)
         let initialMetrics = CoreTextFormulaLayoutMetrics(font: font, revision: 1)
@@ -395,7 +395,7 @@ final class SpaceFormulaEditorModel: ObservableObject {
         updateCaret()
     }
 
-    func send(_ event: FormulaAuthoringInputEvent) {
+    public func send(_ event: FormulaAuthoringInputEvent) {
         if case .moveHorizontal(_) = event { navigation.horizontalMoveCompleted() }
         do {
             switch try authoring.handle(event) {
@@ -431,7 +431,7 @@ final class SpaceFormulaEditorModel: ObservableObject {
         }
     }
 
-    func receiveKeyboardIntent(_ intent: MathKeyboardIntent) {
+    public func receiveKeyboardIntent(_ intent: MathKeyboardIntent) {
         switch MathKeyboardFormulaUIAdapter.route(intent, selection: authoring.selection) {
         case .formula(let event): send(event)
         case .verticalNavigation(let direction): moveVertically(direction)
@@ -455,7 +455,7 @@ final class SpaceFormulaEditorModel: ObservableObject {
         installFormula(next)
     }
 
-    func select(_ point: CGPoint) -> FormulaPosition? {
+    public func select(_ point: CGPoint) -> FormulaPosition? {
         navigation.tapCompleted()
         if activeRunText != nil { send(.boundary(.tap)) }
         let layoutPoint = LayoutPoint(
@@ -472,7 +472,7 @@ final class SpaceFormulaEditorModel: ObservableObject {
         return position
     }
 
-    func extendPointerSelection(to point: CGPoint, anchor: FormulaPosition) {
+    public func extendPointerSelection(to point: CGPoint, anchor: FormulaPosition) {
         let layoutPoint = LayoutPoint(
             x: Double(point.x - 12),
             y: layout.plan.bounds.maxY - Double(point.y - 12)
@@ -497,7 +497,7 @@ final class SpaceFormulaEditorModel: ObservableObject {
         }
     }
 
-    func moveVertically(_ direction: FormulaVerticalDirection) {
+    public func moveVertically(_ direction: FormulaVerticalDirection) {
         if authoring.activeRunText != nil {
             send(.boundary(.enter))
         }
@@ -517,7 +517,7 @@ final class SpaceFormulaEditorModel: ObservableObject {
         }
     }
 
-    func selectAll() {
+    public func selectAll() {
         do {
             let start = try formula.position(at: FormulaAddress(location: .sequenceGap(0)))
             let end = try formula.position(at: FormulaAddress(location: .sequenceGap(formula.content.count)))
@@ -528,7 +528,7 @@ final class SpaceFormulaEditorModel: ObservableObject {
         }
     }
 
-    func extendSelection(_ direction: FormulaHorizontalDirection) {
+    public func extendSelection(_ direction: FormulaHorizontalDirection) {
         if authoring.activeRunText != nil {
             send(.boundary(.enter))
         }
@@ -555,7 +555,7 @@ final class SpaceFormulaEditorModel: ObservableObject {
         }
     }
 
-    func deleteForward() {
+    public func deleteForward() {
         if authoring.activeRunText != nil {
             send(.boundary(.enter))
         }

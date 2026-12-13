@@ -44,6 +44,25 @@ struct eMathicaApp: App {
             ContentView()
         }
         .environment(\.audioNotebookBackend, audioNotebookBackend)
+        .commands { NotebookWorkspaceCommands() }
+
+        Window("Notebook", id: "emathica-notebook") {
+            NotebookPreviewView()
+                .frame(minWidth: 760, minHeight: 540)
+        }
+        .defaultSize(width: 1100, height: 760)
+        .environment(\.audioNotebookBackend, audioNotebookBackend)
+    }
+}
+
+private struct NotebookWorkspaceCommands: Commands {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some Commands {
+        CommandGroup(after: .newItem) {
+            Button("打开 Notebook") { openWindow(id: "emathica-notebook") }
+                .keyboardShortcut("n", modifiers: [.command, .option])
+        }
     }
 }
 

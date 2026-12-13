@@ -526,7 +526,7 @@ private struct DataForegroundInputMonitor: NSViewRepresentable {
 }
 
 @MainActor
-private struct DataWorkspaceHostView: View {
+struct DataWorkspaceHostView: View {
     @ObservedObject var store: DataDocumentStore
     @ObservedObject var computeResources: AppComputeResourceCoordinator
     @State private var pendingReplacement: DataReplacementAction?
