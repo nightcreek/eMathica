@@ -389,6 +389,52 @@ struct ParameterizedDiskLine: Sendable {
     }
 }
 
+/// A pair of opposite axis half-planes. Exact boundary membership is separate
+/// from the display rectangle and its viewport-clipped reference lines.
+struct PlaneAxisStrip: Sendable {
+    enum Axis: Sendable { case x, y }
+    let axis: Axis
+    let lower: ExactNumber
+    let upper: ExactNumber
+    let lowerBoundary: Boundary
+    let upperBoundary: Boundary
+    let order: Int
+
+    init?(_ first: HalfPlane2D, _ second: HalfPlane2D) {
+        guard first.space == second.space, first.space.isMath else { return nil }
+        func edge(_ wall: HalfPlane2D) -> (Axis, isLower: Bool, Rational, Boundary)? {
+            let axis: Axis, coefficient: ExactNumber
+            if wall.b.numerator == 0 { axis = .x; coefficient = wall.a }
+            else if wall.a.numerator == 0 { axis = .y; coefficient = wall.b }
+            else { return nil }
+            guard let k = Rational(coefficient), let inverse = Rational.make(k.d,k.n),
+                  let value = Rational(wall.c)?.mul(inverse) else { return nil }
+            return (axis, k.n < 0, value, wall.boundary)
+        }
+        guard let a = edge(first), let b = edge(second), a.0 == b.0, a.isLower != b.isLower else { return nil }
+        let lo = a.isLower ? a : b, hi = a.isLower ? b : a
+        guard let lower = lo.2.exact, let upper = hi.2.exact else { return nil }
+        axis = lo.0
+        self.lower = lower
+        self.upper = upper
+        lowerBoundary = lo.3
+        upperBoundary = hi.3
+        order = lo.2.cmp(hi.2)
+    }
+
+    var isEmpty: Bool { order > 0 || (order == 0 && (lowerBoundary == .open || upperBoundary == .open)) }
+
+    func contains(_ coordinate: ExactNumber) -> Membership {
+        guard !isEmpty else { return .outside }
+        guard let v = Rational(coordinate), let lo = Rational(lower), let hi = Rational(upper) else { return .unknown }
+        let l = v.cmp(lo), u = v.cmp(hi)
+        guard l >= 0, u <= 0, l != 0 || lowerBoundary == .closed, u != 0 || upperBoundary == .closed else {
+            return .outside
+        }
+        return .within
+    }
+}
+
 // A workspace region is derived from MathSemantics Condition, not from the
 // textual test-input parser or from an ordinary curve approximation.
 package struct PlaneWorkspaceRegion: Sendable {
@@ -455,23 +501,154 @@ package struct PlaneWorkspaceRegion: Sendable {
               n.numerator==2,n.denominator==1 else { return nil }
         return s.name
     }
+    // Bounded sparse polynomial for a single monotonic odd power of y, with
+    // a quadratic x side. A mixed term or multiple powers of y is rejected.
+    private enum Monomial: Hashable { case constant, x, xSquared, yOdd(Int) }
+    private static func polynomial(_ expr: Expr, depth: Int = 0) -> [Monomial: Rational]? {
+        guard depth < 24, let one = Rational.make(1,1), let minus = Rational.make(-1,1) else { return nil }
+        func scaled(_ p: [Monomial:Rational], _ k: Rational) -> [Monomial:Rational]? {
+            var result = [Monomial:Rational]()
+            for (term,value) in p {
+                guard let coefficient = value.mul(k) else { return nil }
+                if coefficient.n != 0 { result[term] = coefficient }
+            }
+            return result
+        }
+        switch expr {
+        case .number(let number): return Rational(number).map { [.constant:$0] }
+        case .symbol(let symbol) where symbol.name == "x": return [.x:one]
+        case .symbol(let symbol) where symbol.name == "y": return [.yOdd(1):one]
+        case .binary(.power, let base, let exponent):
+            guard case .number(let n) = exponent, n.denominator == 1 else { return nil }
+            if isName(base,"x") && n.numerator == 2 { return [.xSquared:one] }
+            if isName(base,"y") && [1,3,5,7,9].contains(n.numerator) { return [.yOdd(Int(n.numerator)):one] }
+            return nil
+        case .unary(let op, let value):
+            guard let sub = polynomial(value,depth:depth+1) else { return nil }
+            switch op { case .positive: return sub; case .negate: return scaled(sub,minus); default: return nil }
+        case .binary(let op, let lhs, let rhs):
+            guard let a = polynomial(lhs,depth:depth+1), let b = polynomial(rhs,depth:depth+1) else { return nil }
+            switch op {
+            case .add,.subtract:
+                guard let terms = scaled(b,op == .add ? one : minus) else { return nil }
+                var sum = a
+                for (term,value) in terms {
+                    guard let total = (sum[term] ?? .zero).add(value) else { return nil }
+                    sum[term] = total.n == 0 ? nil : total
+                }
+                return sum
+            case .multiply:
+                if a.keys.allSatisfy({ $0 == .constant }) { return scaled(b,a[.constant] ?? .zero) }
+                if b.keys.allSatisfy({ $0 == .constant }) { return scaled(a,b[.constant] ?? .zero) }
+                return nil
+            case .divide:
+                guard b.keys.allSatisfy({ $0 == .constant }), let k = b[.constant], let inv = Rational.make(k.d,k.n)
+                else { return nil }
+                return scaled(a,inv)
+            default: return nil
+            }
+        default: return nil
+        }
+    }
+
+    private static func oddPower(_ l: Expr, _ r: Expr, boundary: Boundary) -> RegionLabFormula? {
+        guard let p = polynomial(.binary(.subtract,l,r)) else { return nil }
+        let powers = p.keys.compactMap { key -> Int? in
+            if case .yOdd(let power) = key { return power }
+            return nil
+        }
+        guard powers.count == 1, let power = powers.first, let y = p[.yOdd(power)],
+              let inverseMagnitude = Rational.make(y.d,y.n > 0 ? y.n : (Rational.zero.sub(y)?.n ?? 0)),
+              let k = Rational.zero.sub(inverseMagnitude) else { return nil }
+        func side(_ term: Monomial) -> Double? {
+            guard let v = (p[term] ?? .zero).mul(k) else { return nil }
+            return Double(v.n) / Double(v.d)
+        }
+        guard let a = side(.xSquared), let b = side(.x), let c = side(.constant),
+              let curve = OddPowerSubgraph(quadratic:a,linear:b,constant:c,oddPower:power) else { return nil }
+        return .oddPower(curve,reflected:y.n < 0,boundary:boundary)
+    }
+
     private static func atom(_ condition:Condition)->RegionLabFormula? {
         guard let (l,r,boundary)=comparison(condition) else { return nil }
         if boundary == .open,isName(r,"y"),let (base,exp)=power(l),isName(base,"x"),isName(exp,"x") { return .epigraph }
         if case let .binary(.add,first,second)=l,let x=squaredName(first),let y=squaredName(second),
-           Set([x,y])==Set(["x","y"]),let value=affine(r),value.isScalar,value.c.n>0,
-           let r2=value.c.exact,let zero=Rational.zero.exact {
+           Set([x,y])==Set(["x","y"]),let value=affine(r),value.isScalar {
+            // On the real plane x²+y² has an attained minimum of exactly zero.
+            // Decide the sign using the exact rational, before making any geometry.
+            if value.c.n < 0 || (value.c.n == 0 && boundary == .open) { return .emptyReal }
+            if value.c.n == 0 { return .realOrigin }
+            guard let r2=value.c.exact,let zero=Rational.zero.exact else { return nil }
             return .diskOnly(Disk2D(centerX:zero,centerY:zero,radiusSquared:r2,boundary:boundary,space:space,source:"workspace.disk"))
         }
-        guard let left=affine(l),let right=affine(r),let minus=Rational.make(-1,1),
-              let diff=right.scaled(minus).flatMap(left.adding),!diff.isScalar,
-              let a=diff.a.exact,let b=diff.b.exact,let c=Rational.zero.sub(diff.c)?.exact else { return nil }
-        return .halfPlaneOnly(HalfPlane2D(a:a,b:b,c:c,boundary:boundary,space:space,source:"workspace.wall"))
+        if let left=affine(l),let right=affine(r),let minus=Rational.make(-1,1),
+           let diff=right.scaled(minus).flatMap(left.adding),!diff.isScalar,
+           let a=diff.a.exact,let b=diff.b.exact,let c=Rational.zero.sub(diff.c)?.exact {
+            return .halfPlaneOnly(HalfPlane2D(a:a,b:b,c:c,boundary:boundary,space:space,source:"workspace.wall"))
+        }
+        return oddPower(l,r,boundary:boundary)
     }
+    package enum RealDegeneracy: Sendable { case empty, origin }
+
+    package var realDegeneracy: RealDegeneracy? {
+        switch drawing {
+        case .emptyReal: .empty
+        case .realOrigin: .origin
+        default: nil
+        }
+    }
+
+    package var isComplexMagnitude: Bool {
+        if case .complexMagnitude = drawing { return true }
+        return false
+    }
+
+    package var isEmptyComplexMagnitude: Bool {
+        if case .complexMagnitude(let value) = drawing { return value.isEmpty }
+        return false
+    }
+
+    package var complexMagnitudeUnsupportedReason: String? {
+        guard case .complexMagnitude(let value) = drawing, !value.isSupported else { return nil }
+        return value.function == .identity ? "复模测试版仅支持 |z| 的阈值 q ≤ 16。"
+            : "复模测试版只覆盖 |z²+1| 的 q < 1；相接或合并暂不支持。"
+    }
+
+    // The caller interprets the notation in a dedicated scope containing only z.
+    // Never fall back to an ordering on complex numbers or to a real slider.
+    package static func resolveComplexMagnitude(_ condition: Condition, symbol: Symbol) -> Self? {
+        guard let (lhs,rhs,boundary) = comparison(condition),
+              case .absoluteValue(let expression) = lhs,
+              let scalar = affine(rhs), scalar.isScalar else { return nil }
+        func isZ(_ expr: Expr) -> Bool {
+            if case .symbol(let value) = expr { return value == symbol }
+            return false
+        }
+        func isNatural(_ expr: Expr, _ value: Int64) -> Bool {
+            if case .number(let number) = expr { return number.numerator == value && number.denominator == 1 }
+            return false
+        }
+        func isSquare(_ expr: Expr) -> Bool {
+            guard let (base, exponent) = power(expr) else { return false }
+            return isZ(base) && isNatural(exponent, 2)
+        }
+        let function: ComplexMagnitudeRegion.Function
+        if isZ(expression) { function = .identity }
+        else if case .binary(.add, let a, let b) = expression,
+                (isSquare(a) && isNatural(b,1)) || (isSquare(b) && isNatural(a,1)) {
+            function = .squarePlusOne
+        } else { return nil }
+        return Self(drawing:.complexMagnitude(.init(function:function,
+            q:Double(scalar.c.n)/Double(scalar.c.d), relation:boundary == .open ? .less : .lessOrEqual)))
+    }
+
     package static func resolve(_ condition:Condition)->PlaneWorkspaceRegion? {
         if case let .allOf(children)=condition {
             guard children.count==2,let a=atom(children[0]),let b=atom(children[1]) else { return nil }
             switch (a,b) {
+            case (.halfPlaneOnly(let first),.halfPlaneOnly(let second)):
+                guard let strip = PlaneAxisStrip(first,second) else { return nil }
+                return Self(drawing:.strip(strip))
             case (.diskOnly(let disk),.halfPlaneOnly(let wall)),(.halfPlaneOnly(let wall),.diskOnly(let disk)):
                 let clip=Region2D.intersection(.disk(disk),.halfPlane(wall)).analyticDiskClip()
                 guard clip != .unknown,clip != .unsupported else { return nil }

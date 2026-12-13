@@ -187,10 +187,80 @@ public struct PlaneRegionTestView: View {
         case .difference: Path(a.cgPath.subtracting(b.cgPath))
         }
     }
+    static func complexPicture(_ p: Projection, _ geometry: ComplexMagnitudeRegion.Geometry,
+                               includesBoundary: Bool) -> Picture {
+        var picture = Picture()
+        func position(_ q: ComplexMagnitudeRegion.Point) -> CGPoint { p.point(q.re,q.im) }
+        switch geometry {
+        case .unsupported,.empty: break
+        case .points(let points):
+            picture.points = points.map(position)
+        case .components(let components):
+            for loop in components {
+                let path = polygon(loop.map(position))
+                picture.fill.addPath(path)
+                if includesBoundary { picture.solidReferences.addPath(path) }
+                else { picture.references.addPath(path) }
+            }
+        }
+        return picture
+    }
+
     static func formulaProjection(_ p:Projection,_ formula:RegionLabFormula?)->Picture {
         switch formula {
-        case .none: return Picture()
+        case .none,.emptyReal: return Picture()
+        case .realOrigin:
+            return Picture(points:[p.point(0,0)])
+        case .complexMagnitude(let region):
+            return complexPicture(p, region.geometry(displayScale:max(p.scale,p.scaleY)),
+                                  includesBoundary:region.relation == .lessOrEqual)
         case .epigraph: return projection(p,example:.epigraph,operation:.intersection)
+        case .strip(let strip):
+            var picture = Picture()
+            guard !strip.isEmpty else { return picture }
+            let lower=Double(strip.lower.numerator)/Double(strip.lower.denominator)
+            let upper=Double(strip.upper.numerator)/Double(strip.upper.denominator)
+            let (viewLo,viewHi) = strip.axis == .x ? (p.xmin,p.xmax) : (p.ymin,p.ymax)
+            let lo=max(viewLo,lower),hi=min(viewHi,upper)
+            guard lo <= hi else { return picture }
+            if strip.order < 0, lo < hi {
+                picture.fill = Path(strip.axis == .x ? p.rect(lo,p.ymin,hi,p.ymax) : p.rect(p.xmin,lo,p.xmax,hi))
+            }
+            func mark(_ coordinate: Double, _ boundary: Boundary) {
+                guard viewLo <= coordinate && coordinate <= viewHi else { return }
+                var path = Path()
+                let (a,b) = strip.axis == .x
+                    ? (p.point(coordinate,p.ymin),p.point(coordinate,p.ymax))
+                    : (p.point(p.xmin,coordinate),p.point(p.xmax,coordinate))
+                path.move(to:a); path.addLine(to:b)
+                if boundary == .closed { picture.solidReferences.addPath(path) }
+                else { picture.references.addPath(path) }
+            }
+            mark(lower,strip.lowerBoundary)
+            if strip.order != 0 { mark(upper,strip.upperBoundary) }
+            return picture
+        case .oddPower(let curve, let reflected, let boundary):
+            let viewport = SelfPowerEpigraph.Viewport(xmin:p.xmin,xmax:p.xmax,
+                ymin:reflected ? -p.ymax : p.ymin,ymax:reflected ? -p.ymin : p.ymax)
+            guard let plan = curve.plan(viewport,pixelWidth:Double(p.size.width),pixelHeight:Double(p.size.height))
+            else { return Picture() }
+            var picture = Picture()
+            for loop in plan.components {
+                picture.fill.addPath(polygon(loop.map { p.point($0.x,reflected ? -$0.y : $0.y) }))
+            }
+            for world in plan.strictBoundary {
+                let points = world.map { p.point($0.x,reflected ? -$0.y : $0.y) }
+                guard let first = points.first else { continue }
+                var path = Path()
+                path.move(to:first)
+                for point in points.dropFirst() { path.addLine(to:point) }
+                if boundary == .closed { picture.solidReferences.addPath(path) }
+                else { picture.references.addPath(path) }
+            }
+            if boundary == .closed {
+                picture.points = plan.contacts.map { p.point($0.x,reflected ? -$0.y : $0.y) }
+            }
+            return picture
         case .diskOnly(let d):
             let radius=sqrt(Double(d.radiusSquared.numerator)/Double(d.radiusSquared.denominator))
             let circle=Path(ellipseIn:p.rect(-radius,-radius,radius,radius))
@@ -399,6 +469,66 @@ package struct PlaneWorkspaceRegionOverlay: View {
                 }
             }
         }.clipped().allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+/// Separate domain presentation: real curves never appear against Re/Im axes.
+@available(macOS 14.0, *)
+package struct PlaneWorkspaceComplexRegionOverlay: View {
+    let layers: [(PlaneWorkspaceRegion,Color)]
+    let x: ClosedRange<Double>, y: ClosedRange<Double>
+
+    package init(layers: [(PlaneWorkspaceRegion,Color)], x: ClosedRange<Double>, y: ClosedRange<Double>) {
+        self.layers = layers
+        self.x = x
+        self.y = y
+    }
+
+    package var body: some View {
+        GeometryReader { geometry in
+            let size = geometry.size
+            let scale = min(size.width/(x.upperBound-x.lowerBound),size.height/(y.upperBound-y.lowerBound))
+            if scale.isFinite, scale > 0 {
+                let cx = (x.lowerBound+x.upperBound)/2, cy = (y.lowerBound+y.upperBound)/2
+                let w = size.width/(2*scale), h = size.height/(2*scale)
+                let p = PlaneRegionTestView.Projection(size:size,x:(cx-w)...(cx+w),y:(cy-h)...(cy+h))
+                let plans = layers.compactMap { region,color -> (ComplexMagnitudeRegion.Geometry,Bool,Color)? in
+                    guard case .complexMagnitude(let model) = region.drawing else { return nil }
+                    return (model.geometry(displayScale:scale),model.relation == .lessOrEqual,color)
+                }
+                Canvas { context,size in
+                    let origin = p.point(0,0)
+                    var axes = Path()
+                    axes.move(to:.init(x:0,y:origin.y)); axes.addLine(to:.init(x:size.width,y:origin.y))
+                    axes.move(to:.init(x:origin.x,y:0)); axes.addLine(to:.init(x:origin.x,y:size.height))
+                    context.stroke(axes,with:.color(.black.opacity(0.4)))
+                    context.draw(Text("Re").font(.caption).foregroundColor(.black),
+                                 at:.init(x:size.width-20,y:min(size.height-12,max(12,origin.y-12))))
+                    context.draw(Text("Im").font(.caption).foregroundColor(.black),
+                                 at:.init(x:min(size.width-15,max(15,origin.x+15)),y:12))
+                    for (plan,boundary,color) in plans {
+                        let picture = PlaneRegionTestView.complexPicture(p,plan,includesBoundary:boundary)
+                        context.fill(picture.fill,with:.color(color.opacity(0.22)))
+                        context.stroke(picture.references,with:.color(color),style:.init(lineWidth:1.3,dash:[5,4]))
+                        context.stroke(picture.solidReferences,with:.color(color),lineWidth:1.3)
+                        for q in picture.points {
+                            context.fill(Path(ellipseIn:.init(x:q.x-3,y:q.y-3,width:6,height:6)),with:.color(color))
+                        }
+                    }
+                }
+                .overlay(alignment:.bottomLeading) {
+                    if plans.contains(where:{ if case .unsupported = $0.0 { return true }; return false }) {
+                        Text("部分复模边界超过当前绘制精度，请缩小视图。")
+                            .font(.caption).foregroundStyle(.black).padding(8)
+                    } else if !plans.isEmpty && plans.allSatisfy({ if case .empty = $0.0 { return true }; return false }) {
+                        Text("空集 ∅").font(.caption).foregroundStyle(.black).padding(8)
+                    }
+                }
+            }
+        }
+        .background(.white)
+        .clipped()
+        .allowsHitTesting(false)
+        .accessibilityLabel("复平面，实轴 Re，虚轴 Im")
     }
 }
 #endif

@@ -826,15 +826,73 @@ private func s(_ name: String, in scope: SymbolScope = defaultScope) throws -> E
     #expect(wrongKind.reason == .expectedExpression)
 }
 
-@Test func incompleteAndChainedLinearRelationsAreNeverImplicitlyReinterpreted() throws {
-    let incomplete = try Formula(content: [.symbol("x"), .typedOperation(.lessThan)])
-    let chain = try Formula(content: [.number("0"), .typedOperation(.lessThan), .symbol("x"), .typedOperation(.lessThan), .number("1")])
-    guard case .failure(let missing) = incomplete.interpret(as: .condition, in: defaultScope),
-          case .failure(let multiple) = chain.interpret(as: .condition, in: defaultScope) else {
-        Issue.record("Expected both invalid comparisons to stay unaccepted")
-        return
+@Test func twoMonotoneLinearRelationsUseAdjacentOperandsAndPreserveTheirSources() throws {
+    let ratio = FormulaNode.fraction(numerator: [.symbol("x")], denominator: [.number("2")])
+    let formula = try Formula(content: [.number("0"), .typedOperation(.lessThan), ratio,
+        .typedOperation(.lessThanOrEqual), .number("1")])
+    let result = try interpretedCondition(formula)
+    let middle = Expr.binary(.divide, try s("x"), try n("2"))
+    #expect(result.condition == .allOf([
+        .comparison(.lessThan, try n("0"), middle), .comparison(.lessThanOrEqual, middle, try n("1")),
+    ]))
+
+    let map = result.sourceMap
+    let root = try #require(map.ranges(for: [], in: formula, scope: defaultScope).first)
+    #expect(root.selection.lower.address.location == .sequenceGap(0))
+    #expect(root.selection.upper.address.location == .sequenceGap(5))
+    for i in 0...1 {
+        let part = try #require(map.ranges(for: [.allOfCondition(i)], in: formula, scope: defaultScope).first)
+        #expect(part.selection.lower.address.location == .sequenceGap(i * 2))
+        #expect(part.selection.upper.address.location == .sequenceGap(i * 2 + 3))
+        let op = try #require(map.ranges(for: [.allOfCondition(i), .comparisonOperator],
+                                        in: formula, scope: defaultScope).first)
+        #expect(op.selection.lower.address.location == .sequenceGap(i * 2 + 1))
+        #expect(op.selection.upper.address.location == .sequenceGap(i * 2 + 2))
     }
-    #expect(missing.reason == .missingOperand)
-    #expect(missing.source.selection.lower.address == .init(location: .sequenceGap(2)))
-    #expect(multiple.category == .unsupported)
+
+    let firstUse = try map.ranges(for: [.allOfCondition(0), .comparisonRightExpression],
+                                 in: formula, scope: defaultScope)
+    let secondUse = try map.ranges(for: [.allOfCondition(1), .comparisonLeftExpression],
+                                  in: formula, scope: defaultScope)
+    #expect(!firstUse.isEmpty && firstUse == secondUse)
+    let firstNumerator = try map.ranges(for: [.allOfCondition(0), .comparisonRightExpression, .leftOperand],
+                                       in: formula, scope: defaultScope)
+    let secondNumerator = try map.ranges(for: [.allOfCondition(1), .comparisonLeftExpression, .leftOperand],
+                                        in: formula, scope: defaultScope)
+    #expect(firstNumerator == secondNumerator)
+    #expect(firstNumerator.contains { $0.selection.lower.address.path == [.item(2), .numerator] })
+    #expect(try failed(formula).reason == .expectedExpression)
+
+    let decreasing = try Formula(content: [.number("3"), .typedOperation(.greaterThanOrEqual), .symbol("x"),
+        .typedOperation(.greaterThan), .number("0")])
+    #expect(try interpretedCondition(decreasing).condition == .allOf([
+        .comparison(.greaterThanOrEqual, try n("3"), try s("x")),
+        .comparison(.greaterThan, try s("x"), try n("0")),
+    ]))
+}
+
+@Test func unsupportedAndIncompleteLinearRelationsStayRejected() throws {
+    let lt = FormulaNode.typedOperation(.lessThan)
+    let n0 = FormulaNode.number("0"), n1 = FormulaNode.number("1"), x = FormulaNode.symbol("x")
+    for (nodes, gap) in [([x, lt], 2), ([lt, x, lt, n1], 0), ([n0, lt, lt, n1], 2), ([n0, lt, x, lt], 4)] {
+        let formula = try Formula(content: nodes)
+        guard case .failure(let missing) = formula.interpret(as: .condition, in: defaultScope) else {
+            Issue.record("Expected missing operand"); continue
+        }
+        #expect(missing.category == .incomplete && missing.reason == .missingOperand)
+        #expect(missing.source.selection.lower.address == .init(location: .sequenceGap(gap)))
+        #expect(missing.source.selection.upper.address == .init(location: .sequenceGap(gap)))
+    }
+    for nodes in [
+        [n0, lt, x, .typedOperation(.greaterThan), n1],
+        [n0, lt, x, .typedOperation(.equal), n1],
+        [n0, .typedOperation(.notEqual), x, lt, n1],
+        [n0, lt, x, lt, n1, lt, .number("2")],
+    ] {
+        let formula = try Formula(content: nodes)
+        guard case .failure(let unsupported) = formula.interpret(as: .condition, in: defaultScope) else {
+            Issue.record("Expected unsupported chain"); continue
+        }
+        #expect(unsupported.category == .unsupported && unsupported.reason == .unsupportedOperation("chained comparison"))
+    }
 }

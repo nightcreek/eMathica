@@ -94,6 +94,20 @@ struct LayoutPlanTests {
         })
     }
 
+    @Test func absoluteValueUsesTwoDelimitersWithoutChangingAuthoringPositions() throws {
+        for argument: [FormulaNode] in [[], [.symbol("z"), .operation("+"), .number("1")]] {
+            let formula = try Formula(content: [.template(FormulaTemplate(
+                kind: .application(.absoluteValue), branches: [.init(.argument, content: argument)]
+            ))])
+            let plan = try FormulaLayoutEngine.makePlan(for: formula, metrics: metrics, request: request)
+            let bars = plan.fragments.filter { $0.kind == .groupDelimiter }
+            #expect(bars.map { $0.shapedRun?.text } == ["|", "|"])
+            #expect(bars.first?.bounds.minX != bars.last?.bounds.minX)
+            #expect(plan.caretStops.map(\.position) == formula.logicalPositions())
+            #expect(plan.caretStops.contains { $0.position.address.path == [.item(0), .templateBranch(.argument)] })
+        }
+    }
+
     @Test func typedBuiltInsAndConditionBranchesUseOnlyCanonicalPositions() throws {
         let formula = try Formula(content: [
             .pi,

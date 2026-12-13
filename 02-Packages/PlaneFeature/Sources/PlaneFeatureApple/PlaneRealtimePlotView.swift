@@ -274,6 +274,13 @@ public final class PlaneRealtimePlotModel: ObservableObject {
     @Published private(set) var workspaceDraftRegion: PlaneWorkspaceRegion?
     @Published private var committedPlaneRegion: PlaneWorkspaceRegion?
     var workspaceRegion: PlaneWorkspaceRegion? { curveAuthoringMode == .explicit ? committedPlaneRegion : nil }
+    static func realDegeneracyLabel(_ region: PlaneWorkspaceRegion?) -> String? {
+        switch region?.realDegeneracy {
+        case .empty: "空集 ∅"
+        case .origin: "仅原点 (0, 0)"
+        case .none: nil
+        }
+    }
     var keyboardDiagnostics: PlaneKeyboardDiagnostics?
     private var keyboardOrigin = "screen"
     private var workspaceDraftBase: PlaneFunctionDefinitionHost?
@@ -505,7 +512,8 @@ public final class PlaneRealtimePlotModel: ObservableObject {
         if case .supported(let value)=Self.regionRoute(formula,in:scope) { initialRegion=value }
         else { initialRegion=nil }
         committedPlaneRegion=initialRegion
-        let initialStatus = initialRegion != nil ? "集合" : (formula.content.isEmpty ? "请先输入公式" : "sampling")
+        let initialStatus = Self.realDegeneracyLabel(initialRegion) ??
+            (initialRegion != nil ? "集合" : (formula.content.isEmpty ? "请先输入公式" : "sampling"))
         host = try PlaneFunctionDefinitionHost(
             projection: formula,
             scope: scope,
@@ -896,7 +904,7 @@ public final class PlaneRealtimePlotModel: ObservableObject {
         let requestGeneration = beginSamplingRequestGeneration()
         guard let source = samplingSource() else {
             formulaRetainsAcceptedDefinition = false
-            graphStatus = workspaceRegion == nil ? "incomplete curve definition" : "集合"
+            graphStatus = Self.realDegeneracyLabel(workspaceRegion) ?? (workspaceRegion == nil ? "incomplete curve definition" : "集合")
             currentTicket = nil
             formulaGraphBarrier.removeDefinition()
             installFrame(curve: try? CanvasCurveProjector.project(CanvasCurvePresentation(
@@ -918,7 +926,7 @@ public final class PlaneRealtimePlotModel: ObservableObject {
                 }
             }
             if oldBasis == nil { finishSamplingRequest(requestGeneration) }
-            authoringStatus = workspaceRegion == nil ? "Complete every curve component to sample" : "集合已确认"
+            authoringStatus = Self.realDegeneracyLabel(workspaceRegion) ?? (workspaceRegion == nil ? "Complete every curve component to sample" : "集合已确认")
             return
         }
         let sourceFormulaBasis = host.currentEditingFormula.basis
@@ -1288,7 +1296,7 @@ public final class PlaneRealtimePlotModel: ObservableObject {
                 sourceBasis: nil, status: .noGraph, segments: [], diagnostics: [], viewport: configuration.viewport
             )
             guard let projected = try? CanvasCurveProjector.project(empty) else { return }
-            graphStatus = workspaceRegion == nil ? "noGraph" : "集合"
+            graphStatus = Self.realDegeneracyLabel(workspaceRegion) ?? (workspaceRegion == nil ? "noGraph" : "集合")
             installFrame(curve: projected, status: graphStatus)
             return
         }
@@ -2179,7 +2187,7 @@ public final class PlaneRealtimePlotModel: ObservableObject {
     }
 
     enum RegionRoute {
-        case notRegion, unsupported, supported(PlaneWorkspaceRegion)
+        case notRegion, unsupported, unsupportedComplex(String), supported(PlaneWorkspaceRegion)
     }
 
     static func regionRoute(_ formula:Formula,in scope:SymbolScope)->RegionRoute {
@@ -2202,6 +2210,15 @@ public final class PlaneRealtimePlotModel: ObservableObject {
            let combined=try? Formula(content:[.condition(.allOf([formula.content[0],formula.content[2]]))]) {
             source=combined
         } else { source=formula }
+        // A bound real z (e.g. a user slider) is not silently rebound.
+        if case .unresolved = scope.lookup(named:"z"),
+           let (complexScope, declaration) = try? SymbolScope().addingDeclaration(named:"z"),
+           let symbol = try? complexScope.symbol(for:declaration),
+           case .condition(let parsed) = source.interpret(as:.condition,in:complexScope),
+           let complex = PlaneWorkspaceRegion.resolveComplexMagnitude(parsed.condition,symbol:symbol) {
+            if let reason = complex.complexMagnitudeUnsupportedReason { return .unsupportedComplex(reason) }
+            return .supported(complex)
+        }
         guard case .condition(let value)=source.interpret(as:.condition,in:scope),
               let region=PlaneWorkspaceRegion.resolve(value.condition) else { return .unsupported }
         return .supported(region)
@@ -2236,9 +2253,14 @@ public final class PlaneRealtimePlotModel: ObservableObject {
                 workspaceDraftBase=nil
                 isEditingWorkspaceFormula=false
                 invalidateWorkspacePreview()
-                authoringStatus="集合"
+                authoringStatus=region.isEmptyComplexMagnitude ? "复模集合：空集" :
+                    (region.isComplexMagnitude ? "复模集合" : "集合")
                 rescheduleCurrentCurve()
                 return true
+            case .unsupportedComplex(let reason):
+                authoringStatus=reason
+                keyboardFeedback=reason
+                return false
             case .unsupported:
                 authoringStatus="这个不等式还不能绘制；请补全或修改"
                 keyboardFeedback=authoringStatus
@@ -2467,7 +2489,15 @@ public final class PlaneRealtimePlotModel: ObservableObject {
             switch Self.regionRoute(host.currentEditingFormula,in:host.scope) {
             case .supported(let region):
                 workspaceDraftRegion=region
-                authoringStatus="回车确认集合"
+                if let label = Self.realDegeneracyLabel(region) {
+                    authoringStatus = "\(label)；回车确认集合"
+                } else {
+                    authoringStatus=region.isEmptyComplexMagnitude ? "空集；回车确认复模集合" :
+                        (region.isComplexMagnitude ? "回车确认复模集合" : "回车确认集合")
+                }
+                return
+            case .unsupportedComplex(let reason):
+                authoringStatus=reason
                 return
             case .unsupported:
                 authoringStatus="补全不等式，或使用支持的集合形式"

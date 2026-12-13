@@ -5,7 +5,11 @@ import MathSemantics
 enum RegionLabFormula: Sendable {
     case diskOnly(Disk2D), halfPlaneOnly(HalfPlane2D)
     case diskLine(Disk2D, HalfPlane2D, DiskClipResult)
+    case complexMagnitude(ComplexMagnitudeRegion)
     case epigraph
+    case emptyReal, realOrigin
+    case strip(PlaneAxisStrip)
+    case oddPower(OddPowerSubgraph, reflected: Bool, boundary: Boundary)
 
     enum InputFailure: Error, Equatable {
         case unsupported, invalidNumber, degenerateLine, unrepresentable

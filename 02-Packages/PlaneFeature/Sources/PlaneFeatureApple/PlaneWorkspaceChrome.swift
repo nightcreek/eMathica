@@ -2,6 +2,60 @@ import ProductUI
 import ProductUIApple
 import SwiftUI
 
+enum PlaneCanvasDisplayMode: CaseIterable, Equatable {
+    case real, complexPlane, complexModulus
+
+    static func resolved(
+        override: Self?, selectedIsComplex: Bool,
+        canShowComplexSurface: Bool, supportsComplexView: Bool
+    ) -> Self {
+        guard supportsComplexView else { return .real }
+        switch override {
+        case .complexModulus: return canShowComplexSurface ? .complexModulus : .complexPlane
+        case .complexPlane: return .complexPlane
+        case .real: return .real
+        case nil: return selectedIsComplex ? .complexPlane : .real
+        }
+    }
+
+    var id: String {
+        switch self {
+        case .real: "plane-canvas-mode-real"
+        case .complexPlane: "plane-canvas-mode-complex"
+        case .complexModulus: "plane-complex-3d-toggle"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .real: "实数平面"
+        case .complexPlane: "二维复平面"
+        case .complexModulus: "三维复模"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .real: "chart.xyaxis.line"
+        case .complexPlane: "square.grid.2x2"
+        case .complexModulus: "cube"
+        }
+    }
+
+    func toolbarItem(
+        current: Self, supportsComplexView: Bool, canShowComplexSurface: Bool,
+        action: @escaping @MainActor (Self) -> Void
+    ) -> WorkspaceToolbarMenuItem {
+        WorkspaceToolbarMenuItem(
+            id: id, systemImage: icon,
+            label: self == .complexModulus && !canShowComplexSurface ? "三维复模（先选中可见的复模对象）" : title,
+            isSelected: self == current,
+            isEnabled: self == .real || (supportsComplexView && (self != .complexModulus || canShowComplexSurface)),
+            action: { action(self) }
+        )
+    }
+}
+
 struct PlaneWorkspaceChrome: View {
     @ObservedObject var workspace: PlaneWorkspaceModel
     @Binding var showsExpressions: Bool
@@ -9,6 +63,10 @@ struct PlaneWorkspaceChrome: View {
     @Binding var showsInspector: Bool
     let canUndo: Bool
     let canRedo: Bool
+    let canvasMode: PlaneCanvasDisplayMode
+    let supportsComplexView: Bool
+    let canShowComplexSurface: Bool
+    let onChangeCanvasMode: @MainActor (PlaneCanvasDisplayMode) -> Void
     let onSave: @MainActor () -> Void
     let onOpen: @MainActor () -> Void
     let onRestoreOpened: @MainActor () -> Void
@@ -115,6 +173,19 @@ struct PlaneWorkspaceChrome: View {
                             action: { workspace.addSlider() }
                         ),
                     ]
+                )),
+                .menu(WorkspaceToolbarMenu(
+                    id: "plane-canvas-display-menu",
+                    glyph: .text("视图"),
+                    label: "画布视图：\(canvasMode.title)",
+                    isActive: canvasMode != .real,
+                    style: .capsule(showsDropdownIndicator: true),
+                    items: PlaneCanvasDisplayMode.allCases.map { mode in
+                        mode.toolbarItem(
+                            current: canvasMode, supportsComplexView: supportsComplexView,
+                            canShowComplexSurface: canShowComplexSurface, action: onChangeCanvasMode
+                        )
+                    }
                 )),
             ],
             trailing: [

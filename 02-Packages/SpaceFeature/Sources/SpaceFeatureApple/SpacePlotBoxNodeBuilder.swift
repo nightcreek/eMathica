@@ -1,5 +1,6 @@
 #if canImport(SwiftUI) && canImport(AppKit)
 import AppKit
+import CanvasApple
 import ProductUIApple
 import SceneKit
 import SpaceFeature
@@ -16,163 +17,22 @@ enum SpacePlotBoxNodeBuilder {
         mathBounds: SpacePlotBoxMathBounds = .default,
         showsReferenceGeometry: Bool = true
     ) -> SCNNode {
-        let root = SCNNode()
-        root.name = nodeName
-
         let half = configuration.sceneHalfExtents
-        let hx = Float(half.x)
-        let hy = Float(half.z) // SceneKit Y is mathematical Z
-        let hz = Float(half.y) // SceneKit Z is mathematical Y
-
-        // 1. 12 thin wireframe edges of the regular cube (no opaque face fill).
-        let corners: [SCNVector3] = [
-            SCNVector3(-hx, -hy, -hz), // 0: (-x, -z, -y)
-            SCNVector3( hx, -hy, -hz), // 1: (+x, -z, -y)
-            SCNVector3( hx, -hy,  hz), // 2: (+x, -z, +y)
-            SCNVector3(-hx, -hy,  hz), // 3: (-x, -z, +y)
-            SCNVector3(-hx,  hy, -hz), // 4: (-x, +z, -y)
-            SCNVector3( hx,  hy, -hz), // 5: (+x, +z, -y)
-            SCNVector3( hx,  hy,  hz), // 6: (+x, +z, +y)
-            SCNVector3(-hx,  hy,  hz), // 7: (-x, +z, +y)
-        ]
-        let edgeIndices: [UInt32] = [
-            0, 1, 1, 2, 2, 3, 3, 0, // bottom
-            4, 5, 5, 6, 6, 7, 7, 4, // top
-            0, 4, 1, 5, 2, 6, 3, 7, // verticals
-        ]
-        let wireframeNode = makeLineNode(
-            vertices: corners,
-            indices: edgeIndices,
-            color: NSColor(calibratedWhite: 0.78, alpha: 0.48)
-        )
-        root.addChildNode(wireframeNode)
-
-        // 2. Three axis direction indicators along the cube's positive edges + X/Y/Z labels.
-        let xColor = NSColor(calibratedRed: 0.96, green: 0.36, blue: 0.36, alpha: 0.90)
-        let yColor = NSColor(calibratedRed: 0.34, green: 0.85, blue: 0.48, alpha: 0.90)
-        let zColor = NSColor(calibratedRed: 0.38, green: 0.66, blue: 0.98, alpha: 0.90)
-
-        // Edge indicators from (-hx, -hy, -hz) along +X, +Y (scene Z), +Z (scene Y)
-        root.addChildNode(makeLineNode(
-            vertices: [SCNVector3(-hx, -hy, -hz), SCNVector3(hx, -hy, -hz)],
-            indices: [0, 1],
-            color: xColor
-        ))
-        root.addChildNode(makeLineNode(
-            vertices: [SCNVector3(-hx, -hy, -hz), SCNVector3(-hx, -hy, hz)],
-            indices: [0, 1],
-            color: yColor
-        ))
-        root.addChildNode(makeLineNode(
-            vertices: [SCNVector3(-hx, -hy, -hz), SCNVector3(-hx, hy, -hz)],
-            indices: [0, 1],
-            color: zColor
-        ))
-
-        let labelOffset: Float = 0.22
-        root.addChildNode(makeAxisLabel("X", color: xColor, position: SCNVector3(hx + labelOffset, -hy, -hz)))
-        root.addChildNode(makeAxisLabel("Y", color: yColor, position: SCNVector3(-hx, -hy, hz + labelOffset)))
-        root.addChildNode(makeAxisLabel("Z", color: zColor, position: SCNVector3(-hx, hy + labelOffset, -hz)))
-
-        // 3. Optional internal origin axes and subtle reference grid clipped to the cube.
+        let transform = SpacePlotBoxCoordinateTransform(mathBounds: mathBounds, boxConfiguration: configuration)
+        let origin = transform.scenePosition(for: SpacePoint3D(x: 0, y: 0, z: 0))
+        var axes: Set<SceneKitPlotBox.Axis> = []
         if showsReferenceGeometry {
-            let transform = SpacePlotBoxCoordinateTransform(mathBounds: mathBounds, boxConfiguration: configuration)
-            let originScene = transform.scenePosition(for: SpacePoint3D(x: 0, y: 0, z: 0))
-
-            // Draw X/Y/Z mathematical axes inside the box where they intersect the box volume.
-            if mathBounds.yRange.contains(0) && mathBounds.zRange.contains(0) {
-                let y0 = Float(originScene.y)
-                let z0 = Float(originScene.z)
-                root.addChildNode(makeLineNode(
-                    vertices: [SCNVector3(-hx, y0, z0), SCNVector3(hx, y0, z0)],
-                    indices: [0, 1],
-                    color: xColor.withAlphaComponent(0.55)
-                ))
-            }
-            if mathBounds.xRange.contains(0) && mathBounds.zRange.contains(0) {
-                let x0 = Float(originScene.x)
-                let y0 = Float(originScene.y)
-                root.addChildNode(makeLineNode(
-                    vertices: [SCNVector3(x0, y0, -hz), SCNVector3(x0, y0, hz)],
-                    indices: [0, 1],
-                    color: yColor.withAlphaComponent(0.55)
-                ))
-            }
-            if mathBounds.xRange.contains(0) && mathBounds.yRange.contains(0) {
-                let x0 = Float(originScene.x)
-                let z0 = Float(originScene.z)
-                root.addChildNode(makeLineNode(
-                    vertices: [SCNVector3(x0, -hy, z0), SCNVector3(x0, hy, z0)],
-                    indices: [0, 1],
-                    color: zColor.withAlphaComponent(0.55)
-                ))
-            }
-
-            // Subtle floor grid on the bottom face of the plot box (4x4 subdivisions).
-            var gridVertices: [SCNVector3] = []
-            var gridIndices: [UInt32] = []
-            let steps = 4
-            for i in 1..<steps {
-                let t = Float(i) / Float(steps)
-                let x = -hx + 2 * hx * t
-                let z = -hz + 2 * hz * t
-                let base = UInt32(gridVertices.count)
-                gridVertices.append(SCNVector3(x, -hy, -hz))
-                gridVertices.append(SCNVector3(x, -hy,  hz))
-                gridVertices.append(SCNVector3(-hx, -hy, z))
-                gridVertices.append(SCNVector3( hx, -hy, z))
-                gridIndices.append(contentsOf: [base, base + 1, base + 2, base + 3])
-            }
-            if !gridVertices.isEmpty {
-                root.addChildNode(makeLineNode(
-                    vertices: gridVertices,
-                    indices: gridIndices,
-                    color: NSColor(calibratedWhite: 0.65, alpha: 0.16)
-                ))
-            }
+            if mathBounds.yRange.contains(0) && mathBounds.zRange.contains(0) { axes.insert(.x) }
+            if mathBounds.xRange.contains(0) && mathBounds.zRange.contains(0) { axes.insert(.depth) }
+            if mathBounds.xRange.contains(0) && mathBounds.yRange.contains(0) { axes.insert(.up) }
         }
-
-        return root
-    }
-
-    private static func makeLineNode(vertices: [SCNVector3], indices: [UInt32], color: NSColor) -> SCNNode {
-        let source = SCNGeometrySource(vertices: vertices)
-        let element = SCNGeometryElement(
-            indices: indices,
-            primitiveType: .line
-        )
-        let geometry = SCNGeometry(sources: [source], elements: [element])
-        let material = SCNMaterial()
-        material.lightingModel = .constant
-        material.diffuse.contents = color
-        material.isDoubleSided = true
-        material.readsFromDepthBuffer = true
-        material.writesToDepthBuffer = false
-        geometry.materials = [material]
-        return SCNNode(geometry: geometry)
-    }
-
-    private static func makeAxisLabel(_ text: String, color: NSColor, position: SCNVector3) -> SCNNode {
-        let geometry = SCNText(string: text, extrusionDepth: 0)
-        geometry.font = NSFont.systemFont(ofSize: 0.24, weight: .semibold)
-        geometry.flatness = 0.1
-        let material = SCNMaterial()
-        material.lightingModel = .constant
-        material.diffuse.contents = color
-        geometry.materials = [material]
-
-        let (minBound, maxBound) = geometry.boundingBox
-        let node = SCNNode(geometry: geometry)
-        node.pivot = SCNMatrix4MakeTranslation(
-            (minBound.x + maxBound.x) * 0.5,
-            (minBound.y + maxBound.y) * 0.5,
-            0
-        )
-        node.position = position
-        let billboard = SCNBillboardConstraint()
-        billboard.freeAxes = .all
-        node.constraints = [billboard]
-        return node
+        return SceneKitPlotBox.make(
+            name: nodeName,
+            halfExtents: SCNVector3(Float(half.x), Float(half.z), Float(half.y)),
+            origin: SCNVector3(Float(origin.x), Float(origin.y), Float(origin.z)),
+            originAxes: axes,
+            showsFloorGrid: showsReferenceGeometry
+        ).root
     }
 }
 

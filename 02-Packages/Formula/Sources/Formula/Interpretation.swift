@@ -1002,11 +1002,15 @@ private struct FormulaConditionParser {
             return (index, comparison)
         }
         if let (index, relation) = relations.first {
-            guard relations.count == 1 else {
+            switch relations.count {
+            case 1:
+                return try parseLinearComparison(index: index, relation: relation)
+            case 2:
+                return try parseLinearInequalityChain(first: (index, relation), second: relations[1])
+            default:
                 throw InterpretationAbort(category: .unsupported, reason: .unsupportedOperation("chained comparison"),
                                           source: try sourceRange(sequencePath: [], start: 0, end: formula.content.count))
             }
-            return try parseLinearComparison(index: index, relation: relation)
         }
         guard formula.content.count == 1,
               case .condition(let notation) = formula.content[0] else {
@@ -1020,6 +1024,57 @@ private struct FormulaConditionParser {
         let rootPath: [FormulaPathComponent] = [.item(0)]
         let rootRange = try sourceRange(sequencePath: [], start: 0, end: 1)
         return try parse(notation, nodePath: rootPath, wrapperRange: rootRange)
+    }
+
+    /// A bounded monotone pair such as 0 < x ≤ 1 is a conjunction, not an expression.
+    /// Parse the shared operand once, then copy its source links to both semantic uses.
+    private func parseLinearInequalityChain(
+        first: (index: Int, relation: FormulaComparisonOperator),
+        second: (index: Int, relation: FormulaComparisonOperator)
+    ) throws -> ParsedCondition {
+        let count = formula.content.count
+        let bounds = [0..<first.index, (first.index + 1)..<second.index, (second.index + 1)..<count]
+        for operand in bounds where operand.isEmpty {
+            throw InterpretationAbort(category: .incomplete, reason: .missingOperand,
+                source: try sourceRange(sequencePath: [], start: operand.lowerBound, end: operand.lowerBound))
+        }
+
+        func direction(_ relation: FormulaComparisonOperator) -> Bool? {
+            switch relation {
+            case .lessThan, .lessThanOrEqual: return true
+            case .greaterThan, .greaterThanOrEqual: return false
+            case .equal, .notEqual: return nil
+            }
+        }
+        guard let directionOfFirst = direction(first.relation),
+              direction(second.relation) == directionOfFirst else {
+            throw InterpretationAbort(category: .unsupported, reason: .unsupportedOperation("chained comparison"),
+                source: try sourceRange(sequencePath: [], start: 0, end: count))
+        }
+
+        let operands = try bounds.map { range in
+            var parser = FormulaExpressionParser(formula: formula, scope: scope,
+                nodes: Array(formula.content[range]), sequencePath: [], sequenceOffset: range.lowerBound)
+            return try parser.parse()
+        }
+        var sources = [FormulaSemanticSource(semanticPath: [],
+            range: try sourceRange(sequencePath: [], start: 0, end: count))]
+        var conditions: [Condition] = []
+        for (i, comparison) in [first, second].enumerated() {
+            let path: [FormulaSemanticPathComponent] = [.allOfCondition(i)]
+            conditions.append(.comparison(comparison.relation.semanticRelation, operands[i].expression, operands[i + 1].expression))
+            sources.append(FormulaSemanticSource(semanticPath: path,
+                range: try sourceRange(sequencePath: [], start: bounds[i].lowerBound, end: bounds[i + 1].upperBound)))
+            sources.append(FormulaSemanticSource(semanticPath: path + [.comparisonOperator],
+                range: try sourceRange(sequencePath: [], start: comparison.index, end: comparison.index + 1)))
+            for (operand, side) in [(operands[i], FormulaSemanticPathComponent.comparisonLeftExpression),
+                                    (operands[i + 1], .comparisonRightExpression)] {
+                sources.append(contentsOf: operand.sources.map {
+                    FormulaSemanticSource(semanticPath: path + [side] + $0.semanticPath, range: $0.range)
+                })
+            }
+        }
+        return ParsedCondition(condition: .allOf(conditions), sources: sources)
     }
 
     private func parseLinearComparison(index: Int, relation: FormulaComparisonOperator) throws -> ParsedCondition {

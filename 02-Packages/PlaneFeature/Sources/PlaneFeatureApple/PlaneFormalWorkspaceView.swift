@@ -96,6 +96,47 @@ extension PlaneCurveAuthoringMode {
     }
 }
 
+/// File picker contract for Plane works. The suffix is independent of the archive encoding.
+enum PlaneWorkspaceFiles {
+    static let documentType = UTType(exportedAs: "org.emathica.document", conformingTo: .data)
+    static let defaultFilename = "Plane.emathica"
+    static let readableTypes: [UTType] = [documentType]
+
+    enum FileError: LocalizedError {
+        case invalidExtension
+        var errorDescription: String? { "Plane 作品必须使用 .emathica 后缀。" }
+    }
+
+    private static func validateExtension(_ url: URL) throws {
+        guard url.pathExtension.lowercased() == "emathica" else { throw FileError.invalidExtension }
+    }
+
+    @MainActor
+    static func configureSavePanel(_ panel: NSSavePanel) {
+        panel.allowedContentTypes = [documentType]
+        panel.allowsOtherFileTypes = false
+        panel.nameFieldStringValue = defaultFilename
+        panel.isExtensionHidden = false
+    }
+
+    @MainActor
+    static func configureOpenPanel(_ panel: NSOpenPanel) {
+        panel.allowedContentTypes = readableTypes
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+    }
+
+    static func write(_ archive: PlaneWorkspaceArchive, to url: URL) throws {
+        try validateExtension(url)
+        try JSONEncoder().encode(archive).write(to:url,options:.atomic)
+    }
+
+    static func read(from url: URL) throws -> PlaneWorkspaceArchive {
+        try validateExtension(url)
+        return try JSONDecoder().decode(PlaneWorkspaceArchive.self,from:Data(contentsOf:url))
+    }
+}
+
 struct PlaneWorkspaceArchive: Codable {
     var version: Int = 1
     var viewport: PlaneWorkspaceViewportArchive
@@ -336,7 +377,7 @@ public final class PlaneWorkspaceModel: ObservableObject {
     @Published var canvasBackgroundColor: CGColor = PlaneCanvasBackgroundPreset.white.cgColor
     @Published var keyboardHandedness: MathKeyboardHandedness = .right
     let keyboardDiagnostics = PlaneKeyboardDiagnostics(
-        enabled: Bundle.main.bundleIdentifier == "cc.nightcreek.eMathica.collectionlab.keytrace.v9"
+        enabled: Bundle.main.bundleIdentifier == "cc.nightcreek.eMathica.collectionlab.keytrace.v10"
     )
     var keyboardLoggingEnabled:Bool { keyboardDiagnostics.enabled }
     func toggleKeyboardLogging() {
@@ -465,6 +506,11 @@ public final class PlaneWorkspaceModel: ObservableObject {
 
     private static let sliderNameCandidates = ["a", "b", "c", "k", "m", "n", "r", "p", "q", "s", "u", "v", "w", "z"]
 
+    private var complexModulusUsesZ: Bool {
+        rows.contains { $0.plot.workspaceRegion?.isComplexMagnitude == true ||
+            $0.plot.workspaceDraftRegion?.isComplexMagnitude == true }
+    }
+
     @discardableResult
     public func addSlider(
         name: String? = nil,
@@ -474,7 +520,12 @@ public final class PlaneWorkspaceModel: ObservableObject {
         step: Double? = nil
     ) -> UUID? {
         guard !isClosing else { return nil }
-        let used = Set(sliders.map(\.name))
+        let reservesZ = complexModulusUsesZ
+        if name == "z", reservesZ {
+            notice = "复模集合已使用 z，请给滑动条换个名字。"
+            return nil
+        }
+        let used = Set(sliders.map(\.name)).union(reservesZ ? ["z"] : [])
         let resolvedName: String
         if let name, !name.isEmpty, !used.contains(name) {
             resolvedName = name
@@ -531,6 +582,10 @@ public final class PlaneWorkspaceModel: ObservableObject {
 
     public func renameSlider(_ newName: String, for id: UUID) {
         let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed == "z", complexModulusUsesZ {
+            notice = "复模集合已使用 z，请给滑动条换个名字。"
+            return
+        }
         guard !trimmed.isEmpty,
               !["x", "y", "t", "θ"].contains(trimmed),
               !sliders.contains(where: { $0.id != id && $0.name == trimmed }),
@@ -1228,6 +1283,7 @@ public struct PlaneFormalWorkspaceView: View {
     @State private var showsKeyboard = true
     @State private var showsInspector = false
     @State private var showsGeometryWorkspace = false
+    @State private var canvasModeOverride: PlaneCanvasDisplayMode?
     @State private var showsCommittedFormulaPreview = true
     @State private var geometryArchiveSession: PlaneGeometryDocumentArchiveSession
     @State private var openedArchive: PlaneWorkspaceArchive?
@@ -1243,8 +1299,25 @@ public struct PlaneFormalWorkspaceView: View {
         self._openedArchive = State(initialValue: try? workspace.makeArchive(geometrySession: geometrySession))
     }
 
+    private var supportsComplexView: Bool {
+        if #available(macOS 14.0, *) { return true }
+        return false
+    }
+
     public var body: some View {
         let plot = workspace.selectedPlot
+        let selectedRegion = plot.workspaceDraftRegion ?? plot.workspaceRegion
+        let selectedIsComplex = selectedRegion?.isComplexMagnitude == true
+        let visibleComplexRow = selectedIsComplex
+            ? workspace.rows.first { $0.id == plot.workspaceObjectID && $0.isVisible } : nil
+        let canShowComplexSurface = supportsComplexView && visibleComplexRow != nil
+            && selectedRegion?.complexMagnitudeUnsupportedReason == nil
+        let canvasMode = PlaneCanvasDisplayMode.resolved(
+            override: canvasModeOverride, selectedIsComplex: selectedIsComplex,
+            canShowComplexSurface: canShowComplexSurface, supportsComplexView: supportsComplexView
+        )
+        let complexCanvas = canvasMode != .real
+        let complex3D = canvasMode == .complexModulus
         CalculatorWorkspaceShell(
             showsObjects: showsExpressions,
             showsInspector: showsInspector,
@@ -1264,7 +1337,7 @@ public struct PlaneFormalWorkspaceView: View {
                 didCompleteFormula: plot.markFormulaFrameTransactionCompleted,
                 didIntent: workspace.applyViewportIntent,
                 didResize: { size in Task { @MainActor in workspace.resize(to: size) } },
-                workspaceLayers: workspace.layers,
+                workspaceLayers: complexCanvas ? [] : workspace.layers,
                 canvasBackgroundColor: workspace.canvasBackgroundColor,
                 axesGridStyle: workspace.axesGridStyle,
                 didSelectCurve: { id in
@@ -1290,14 +1363,21 @@ public struct PlaneFormalWorkspaceView: View {
                 let regions=workspace.rows.filter(\.isVisible).compactMap { row in
                     (row.plot.workspaceDraftRegion ?? row.plot.workspaceRegion).map { ($0,Color(cgColor:row.color)) }
                 }
-                if #available(macOS 14.0, *),!regions.isEmpty {
-                    PlaneWorkspaceRegionOverlay(layers:regions,
-                        x:viewport.xRange.lowerBound...viewport.xRange.upperBound,
-                        y:viewport.yRange.lowerBound...viewport.yRange.upperBound)
+                if #available(macOS 14.0, *) {
+                    let x = viewport.xRange.lowerBound...viewport.xRange.upperBound
+                    let y = viewport.yRange.lowerBound...viewport.yRange.upperBound
+                    if complex3D, let selectedRegion, let row = visibleComplexRow,
+                       let surface = PlaneComplexSurfaceView(region:selectedRegion,color:Color(cgColor:row.color)) {
+                        surface
+                    } else if complexCanvas {
+                        PlaneWorkspaceComplexRegionOverlay(layers:regions.filter { $0.0.isComplexMagnitude },x:x,y:y)
+                    } else if !regions.isEmpty {
+                        PlaneWorkspaceRegionOverlay(layers:regions.filter { !$0.0.isComplexMagnitude },x:x,y:y)
+                    }
                 }
             }
             .overlay {
-                if let markerSet = workspace.currentSamplingInspectionMarkerSet {
+                if !complexCanvas, let markerSet = workspace.currentSamplingInspectionMarkerSet {
                     Canvas { context, size in
                         let viewport = plot.viewConfiguration.viewport
                         let xLower = viewport.xRange.lowerBound
@@ -1330,7 +1410,25 @@ public struct PlaneFormalWorkspaceView: View {
                     .accessibilityHidden(true)
                 }
             }
-            .accessibilityLabel("平面坐标图")
+            .overlay(alignment:.bottomLeading) {
+                if !complexCanvas, let row = workspace.rows.first(where: { $0.id == plot.workspaceObjectID && $0.isVisible }),
+                   let label = PlaneRealtimePlotModel.realDegeneracyLabel(
+                    row.plot.isEditingWorkspaceFormula ? row.plot.workspaceDraftRegion : row.plot.workspaceRegion
+                   ) {
+                    Text("当前集合：\(label)")
+                        .font(.caption)
+                        .padding(.horizontal,8)
+                        .padding(.vertical,5)
+                        .background(.regularMaterial,in:Capsule())
+                        .padding(8)
+                        .allowsHitTesting(false)
+                        .accessibilityIdentifier("plane-real-degenerate-status")
+                }
+            }
+            .onChange(of: workspace.selectedID) { _ in
+                canvasModeOverride = nil
+            }
+            .accessibilityLabel(complex3D ? "复模三维坐标图" : (complexCanvas ? "复平面坐标图" : "平面坐标图"))
         } toolbar: {
             PlaneWorkspaceChrome(
                 workspace: workspace,
@@ -1339,6 +1437,10 @@ public struct PlaneFormalWorkspaceView: View {
                 showsInspector: $showsInspector,
                 canUndo: plot.canUndoFormulaEditing,
                 canRedo: plot.canRedoFormulaEditing,
+                canvasMode: canvasMode,
+                supportsComplexView: supportsComplexView,
+                canShowComplexSurface: canShowComplexSurface,
+                onChangeCanvasMode: { canvasModeOverride = $0 },
                 onSave: saveWorkspace,
                 onOpen: openWorkspace,
                 onRestoreOpened: restoreOpenedWorkspace,
@@ -1349,7 +1451,10 @@ public struct PlaneFormalWorkspaceView: View {
         } inspectorContent: {
             inspectorPanelContent
         } bottomBar: {
-            if plot.isEditingWorkspaceFormula {
+            if complex3D {
+                // Display only: leaving 3D restores the same formula draft and keyboard state.
+                EmptyView()
+            } else if plot.isEditingWorkspaceFormula {
                 PlaneRealtimePlotInputOverlay(
                     model: plot, workspaceEditing: true, showsKeyboard: showsKeyboard,
                     onToggleKeyboard: { showsKeyboard.toggle() },
@@ -1405,16 +1510,14 @@ public struct PlaneFormalWorkspaceView: View {
 
     private func saveWorkspace() {
         let panel = NSSavePanel()
-        panel.allowedContentTypes = [.json]
-        panel.nameFieldStringValue = "Plane.eMathica.json"
+        PlaneWorkspaceFiles.configureSavePanel(panel)
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
             do {
                 // Capture only after the user confirms the destination so the file
                 // represents the latest committed workspace state at confirmation.
                 let archive = try workspace.makeArchive(geometrySession: geometryArchiveSession)
-                let data = try JSONEncoder().encode(archive)
-                try data.write(to: url, options: .atomic)
+                try PlaneWorkspaceFiles.write(archive,to:url)
                 openedArchive = archive
             } catch {
                 Self.presentFileError(error)
@@ -1425,13 +1528,11 @@ public struct PlaneFormalWorkspaceView: View {
     private func openWorkspace() {
         guard workspace.canReplaceWorkspaceFromFile() else { return }
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.json]
-        panel.allowsMultipleSelection = false
-        panel.canChooseDirectories = false
+        PlaneWorkspaceFiles.configureOpenPanel(panel)
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
             do {
-                let archive = try JSONDecoder().decode(PlaneWorkspaceArchive.self, from: Data(contentsOf: url))
+                let archive = try PlaneWorkspaceFiles.read(from:url)
                 let geometrySession = try archive.makeGeometrySession()
                 Task { @MainActor in
                     do {

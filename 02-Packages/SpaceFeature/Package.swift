@@ -50,6 +50,7 @@ let package = Package(
                 .product(name: "ProductUI", package: "ProductUI"),
                 .product(name: "ProductUIApple", package: "ProductUI"),
                 .product(name: "CanvasCore", package: "Canvas"),
+                .product(name: "CanvasApple", package: "Canvas"),
             ]
         ),
         .testTarget(

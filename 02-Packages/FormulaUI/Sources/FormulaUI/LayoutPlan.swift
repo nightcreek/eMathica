@@ -1227,6 +1227,14 @@ private struct LayoutBuilder {
         }
 
         switch template.kind {
+        case .application(.absoluteValue):
+            let argument = try branch(.argument)
+            let bar = MeasuredTemplatePart.delimiter(
+                try measuredDelimiter("|", content: argument.box, scale: scale, path: path)
+            )
+            let placements = row([bar, argument, bar], gap: metrics.nodeSpacing * scale * 0.5)
+            return (placements, box(placements))
+
         case .overline:
             let value = try branch(.value, context: context.crampedContext)
             let width = max(value.box.width, metrics.emptyBranchAdvance * scale)

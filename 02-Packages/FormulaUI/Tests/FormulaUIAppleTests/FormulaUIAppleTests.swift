@@ -266,6 +266,25 @@ struct FormulaUIAppleTests {
         #expect(imageData.contains { $0 < 250 }, "the XITS 34 radical image must contain drawn dark pixels")
     }
 
+    @Test func tallAbsoluteValueUsesXITSMathBarVariantsAndRendersOffscreen() throws {
+        let xits = try CoreTextFormulaFont.xitsMath(size: 20)
+        let xitsMetrics = CoreTextFormulaLayoutMetrics(font: xits, revision: 20)
+        let formula = try Formula(content: [.template(FormulaTemplate(
+            kind: .application(.absoluteValue),
+            branches: [.init(.argument, content: [
+                .fraction(numerator: [.number("12")], denominator: [.number("3")])
+            ])]
+        ))])
+        let layout = try makeLayout(for: formula, metrics: xitsMetrics)
+        let bars = layout.plan.fragments.filter { $0.kind == .groupDelimiter }
+        let ordinaryBar = try #require(xitsMetrics.shape("|", role: .delimiter).glyphs.first?.identifier)
+        #expect(bars.count >= 2)
+        #expect(bars.allSatisfy { $0.shapedRun?.glyphs.allSatisfy { $0.identifier != ordinaryBar } == true })
+        #expect(layout.plan.caretStops.map(\.position) == formula.logicalPositions())
+        let context = try makeContext()
+        try renderer.draw(plan: layout.plan, resources: layout.fontResources, in: context)
+    }
+
     @Test func tallMatrixAndPiecewiseDelimitersUsePlanOwnedMathVariants() throws {
         let matrix = try Formula(content: [
             .template(try FormulaTemplate(kind: .parenthesizedMatrix(rows: 2, columns: 1), branches: [
