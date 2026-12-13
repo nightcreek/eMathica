@@ -60,6 +60,7 @@ enum PlaneCanvasKind: String, CaseIterable, Identifiable {
 }
 
 enum PlaneCanvasBackgroundPreset: String, CaseIterable, Identifiable {
+    case automatic
     case white
     case paper
     case mist
@@ -69,6 +70,7 @@ enum PlaneCanvasBackgroundPreset: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
+        case .automatic: "跟随外观"
         case .white: "纯白"
         case .paper: "暖纸"
         case .mist: "浅灰"
@@ -76,8 +78,9 @@ enum PlaneCanvasBackgroundPreset: String, CaseIterable, Identifiable {
         }
     }
 
-    var cgColor: CGColor {
+    func color(isDark: Bool) -> CGColor {
         switch self {
+        case .automatic: CalculatorCanvasPalette.background(isDark: isDark).cgColor
         case .white: CGColor(red: 1, green: 1, blue: 1, alpha: 1)
         case .paper: CGColor(red: 0.98, green: 0.97, blue: 0.94, alpha: 1)
         case .mist: CGColor(red: 0.95, green: 0.96, blue: 0.97, alpha: 1)
@@ -373,8 +376,8 @@ public final class PlaneWorkspaceModel: ObservableObject {
     @Published var showsGrid: Bool = true
     @Published var showsTickLabels: Bool = true
     @Published var tickSpacing: Double = 120
-    @Published var canvasBackgroundPreset: PlaneCanvasBackgroundPreset? = .white
-    @Published var canvasBackgroundColor: CGColor = PlaneCanvasBackgroundPreset.white.cgColor
+    @Published var canvasBackgroundPreset: PlaneCanvasBackgroundPreset? = .automatic
+    @Published var canvasBackgroundColor: CGColor = PlaneCanvasBackgroundPreset.white.color(isDark: false)
     @Published var keyboardHandedness: MathKeyboardHandedness = .right
     let keyboardDiagnostics = PlaneKeyboardDiagnostics(
         enabled: Bundle.main.bundleIdentifier == "cc.nightcreek.eMathica.collectionlab.keytrace.v10"
@@ -774,8 +777,12 @@ public final class PlaneWorkspaceModel: ObservableObject {
         inspectedSliderID.flatMap { id in sliders.first(where: { $0.id == id }) }
     }
 
-    var isDarkCanvas: Bool {
-        guard let srgb = canvasBackgroundColor.converted(
+    func resolvedCanvasBackground(isDark: Bool) -> CGColor {
+        canvasBackgroundPreset?.color(isDark: isDark) ?? canvasBackgroundColor
+    }
+
+    static func isDarkCanvas(_ background: CGColor) -> Bool {
+        guard let srgb = background.converted(
             to: CGColorSpace(name: CGColorSpace.sRGB)!,
             intent: .defaultIntent,
             options: nil
@@ -786,8 +793,8 @@ public final class PlaneWorkspaceModel: ObservableObject {
         return luminance < 0.45
     }
 
-    var axesGridStyle: CanvasAxesGridStyle {
-        let dark = isDarkCanvas
+    func axesGridStyle(for background: CGColor) -> CanvasAxesGridStyle {
+        let dark = Self.isDarkCanvas(background)
         return CanvasAxesGridStyle(
             axisColor: dark
                 ? CGColor(red: 0.72, green: 0.75, blue: 0.80, alpha: 1)
@@ -888,7 +895,7 @@ public final class PlaneWorkspaceModel: ObservableObject {
 
     func selectCanvasBackgroundPreset(_ preset: PlaneCanvasBackgroundPreset) {
         canvasBackgroundPreset = preset
-        canvasBackgroundColor = preset.cgColor
+        canvasBackgroundColor = preset.color(isDark: false)
     }
 
     func setCustomCanvasBackgroundColor(_ color: CGColor) {
@@ -1283,6 +1290,9 @@ public struct PlaneFormalWorkspaceView: View {
     @State private var showsKeyboard = true
     @State private var showsInspector = false
     @State private var showsGeometryWorkspace = false
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var keepsComplexSurface = false
     @State private var canvasModeOverride: PlaneCanvasDisplayMode?
     @State private var showsCommittedFormulaPreview = true
     @State private var geometryArchiveSession: PlaneGeometryDocumentArchiveSession
@@ -1318,6 +1328,8 @@ public struct PlaneFormalWorkspaceView: View {
         )
         let complexCanvas = canvasMode != .real
         let complex3D = canvasMode == .complexModulus
+        let isShowingSurface = complex3D || (keepsComplexSurface && !reduceMotion && canShowComplexSurface)
+        let background = workspace.resolvedCanvasBackground(isDark: colorScheme == .dark)
         CalculatorWorkspaceShell(
             showsObjects: showsExpressions,
             showsInspector: showsInspector,
@@ -1338,8 +1350,8 @@ public struct PlaneFormalWorkspaceView: View {
                 didIntent: workspace.applyViewportIntent,
                 didResize: { size in Task { @MainActor in workspace.resize(to: size) } },
                 workspaceLayers: complexCanvas ? [] : workspace.layers,
-                canvasBackgroundColor: workspace.canvasBackgroundColor,
-                axesGridStyle: workspace.axesGridStyle,
+                canvasBackgroundColor: background,
+                axesGridStyle: workspace.axesGridStyle(for: background),
                 didSelectCurve: { id in
                     workspace.select(id, beginsEditing: false)
                     workspace.inspectCurve(id)
@@ -1357,7 +1369,7 @@ public struct PlaneFormalWorkspaceView: View {
                     onActivity?(activity)
                 }
             )
-            .background(.white)
+            .background(Color(cgColor: background))
             .overlay {
                 let viewport=plot.viewConfiguration.viewport
                 let regions=workspace.rows.filter(\.isVisible).compactMap { row in
@@ -1366,14 +1378,31 @@ public struct PlaneFormalWorkspaceView: View {
                 if #available(macOS 14.0, *) {
                     let x = viewport.xRange.lowerBound...viewport.xRange.upperBound
                     let y = viewport.yRange.lowerBound...viewport.yRange.upperBound
-                    if complex3D, let selectedRegion, let row = visibleComplexRow,
-                       let surface = PlaneComplexSurfaceView(region:selectedRegion,color:Color(cgColor:row.color)) {
-                        surface
-                    } else if complexCanvas {
-                        PlaneWorkspaceComplexRegionOverlay(layers:regions.filter { $0.0.isComplexMagnitude },x:x,y:y)
+                    if complexCanvas {
+                        PlaneWorkspaceComplexRegionOverlay(
+                            layers: regions.filter { $0.0.isComplexMagnitude }, x: x, y: y,
+                            background: Color(cgColor: background),
+                            foreground: PlaneWorkspaceModel.isDarkCanvas(background) ? .white : .black
+                        )
                     } else if !regions.isEmpty {
                         PlaneWorkspaceRegionOverlay(layers:regions.filter { !$0.0.isComplexMagnitude },x:x,y:y)
                     }
+                }
+            }
+            .overlay {
+                if #available(macOS 14.0, *), isShowingSurface, let selectedRegion, let row = visibleComplexRow,
+                   let surface = PlaneComplexSurfaceView(
+                    region: selectedRegion, color: Color(cgColor: row.color), isSpatial: complex3D,
+                    didReturnToPlane: {
+                        guard canvasModeOverride != .complexModulus else { return }
+                        withAnimation(.easeOut(duration: 0.15)) { keepsComplexSurface = false }
+                    }
+                   ) {
+                    surface
+                        .onAppear { keepsComplexSurface = true }
+                        .allowsHitTesting(complex3D)
+                        .accessibilityHidden(!complex3D)
+                        .transition(.opacity)
                 }
             }
             .overlay {
@@ -1425,7 +1454,17 @@ public struct PlaneFormalWorkspaceView: View {
                         .accessibilityIdentifier("plane-real-degenerate-status")
                 }
             }
+            .onChange(of: canShowComplexSurface) { supported in
+                if !supported { keepsComplexSurface = false }
+            }
+            .onChange(of: complex3D) { spatial in
+                if !spatial && reduceMotion { keepsComplexSurface = false }
+            }
+            .onChange(of: reduceMotion) { reduced in
+                if reduced && !complex3D { keepsComplexSurface = false }
+            }
             .onChange(of: workspace.selectedID) { _ in
+                keepsComplexSurface = false
                 canvasModeOverride = nil
             }
             .accessibilityLabel(complex3D ? "复模三维坐标图" : (complexCanvas ? "复平面坐标图" : "平面坐标图"))
@@ -1451,7 +1490,7 @@ public struct PlaneFormalWorkspaceView: View {
         } inspectorContent: {
             inspectorPanelContent
         } bottomBar: {
-            if complex3D {
+            if isShowingSurface {
                 // Display only: leaving 3D restores the same formula draft and keyboard state.
                 EmptyView()
             } else if plot.isEditingWorkspaceFormula {
@@ -1921,7 +1960,7 @@ public struct PlaneFormalWorkspaceView: View {
 
     private var canvasSettingsInspectorPanel: some View {
         let backgroundColorBinding = Binding<Color>(
-            get: { Color(cgColor: workspace.canvasBackgroundColor) },
+            get: { Color(cgColor: workspace.resolvedCanvasBackground(isDark: colorScheme == .dark)) },
             set: { newValue in
                 let cg = NSColor(newValue).usingColorSpace(.sRGB)?.cgColor ?? NSColor(newValue).cgColor
                 workspace.setCustomCanvasBackgroundColor(cg)
@@ -1998,7 +2037,7 @@ public struct PlaneFormalWorkspaceView: View {
                             workspace.selectCanvasBackgroundPreset(preset)
                         } label: {
                             Circle()
-                                .fill(Color(cgColor: preset.cgColor))
+                                .fill(Color(cgColor: preset.color(isDark: colorScheme == .dark)))
                                 .frame(width: 20, height: 20)
                                 .overlay {
                                     Circle().stroke(Color.primary.opacity(0.25), lineWidth: 1)

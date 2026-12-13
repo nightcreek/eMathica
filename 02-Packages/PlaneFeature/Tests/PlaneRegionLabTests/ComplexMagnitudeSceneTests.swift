@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import CanvasApple
 import SceneKit
 import Testing
 @testable import PlaneRegionLab
@@ -168,12 +169,79 @@ struct ComplexMagnitudeSceneTests {
         #expect(!view.allowsCameraControl)
         #expect(scene.box.opacity == 0)
         #expect(scene.surface.scale.y < 0.02)
-        scene.finishTransitionIfNeeded(in: view)
+        scene.setSpatial(true, in: view, animated: false, didReturn: {})
         #expect(view.interactionsEnabled)
         #expect(!view.allowsCameraControl)
         #expect(scene.box.opacity == 1)
         #expect(scene.plainSurface.opacity == 1)
         #expect(scene.surface.scale.y == 1)
     }
+    @Test func returnFromOrbitFlattensSceneBeforeHandingBackToPlane() async throws {
+        guard #available(macOS 14.0, *) else { return }
+        let scene = ComplexMagnitudeScene()
+        let view = ComplexMagnitudeViewport()
+        view.scene = scene.scene
+        view.pointOfView = scene.camera
+        let overhead = scene.camera.simdPosition
+        scene.enterSpatialView(in: view, animated: false)
+        view.onOrbit?(40, 12)
+        #expect(scene.camera.simdPosition != overhead)
+        var completions = 0
+        scene.setSpatial(false, in: view, animated: true) { completions += 1 }
+        #expect(!view.interactionsEnabled)
+        #expect(completions == 0)
+        let deadline = ContinuousClock.now + .seconds(3)
+        while completions == 0 && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        #expect(completions == 1)
+        #expect(scene.camera.simdPosition == overhead)
+        #expect(scene.box.opacity == 0)
+        #expect(scene.surface.scale.y < 0.02)
+        #expect(!view.isPlaying)
+    }
+
+    @Test func reopeningCancelsReturnAndReducedMotionSnapsToSelectedMode() async throws {
+        guard #available(macOS 14.0, *) else { return }
+        let scene = ComplexMagnitudeScene()
+        let view = ComplexMagnitudeViewport()
+        view.scene = scene.scene
+        scene.enterSpatialView(in: view, animated: false)
+        var returned = false
+        scene.setSpatial(false, in: view, animated: true) { returned = true }
+        try await Task.sleep(for: .milliseconds(80))
+        scene.setSpatial(true, in: view, animated: true) {}
+        scene.setSpatial(true, in: view, animated: false) {}
+        try await Task.sleep(for: .milliseconds(560))
+        #expect(!returned)
+        #expect(view.interactionsEnabled)
+        #expect(scene.surface.scale.y == 1)
+        scene.setSpatial(false, in: view, animated: false) {}
+        #expect(!view.interactionsEnabled)
+        #expect(scene.box.opacity == 0)
+        #expect(scene.surface.scale.y < 0.02)
+    }
+
+    @Test func switchingSystemAppearanceUpdatesNativeAndOffscreenSceneBackground() throws {
+        guard #available(macOS 14.0, *) else { return }
+        let scene = ComplexMagnitudeScene()
+        let view = ComplexMagnitudeViewport()
+        view.scene = scene.scene
+        let renderer = SCNRenderer(device: nil, options: nil)
+        renderer.scene = scene.scene
+        renderer.pointOfView = scene.camera
+        for isDark in [false, true, false] {
+            let color = CalculatorCanvasPalette.background(isDark: isDark)
+            scene.setBackground(color, in: view)
+            #expect(view.backgroundColor == color)
+            #expect(scene.scene.background.contents as? NSColor == color)
+            let image = renderer.snapshot(atTime: 0, with: CGSize(width: 160, height: 120), antialiasingMode: .none)
+            let data = try #require(image.tiffRepresentation)
+            let bitmap = try #require(NSBitmapImageRep(data: data))
+            let corner = try #require(bitmap.colorAt(x: 0, y: 0)?.usingColorSpace(.sRGB))
+            #expect(isDark ? corner.redComponent < 0.30 : corner.redComponent > 0.90)
+        }
+    }
+
 }
 #endif

@@ -1,3 +1,4 @@
+import CanvasApple
 #if canImport(SwiftUI) && canImport(AppKit)
 import Formula
 import ProductUIApple
@@ -60,6 +61,8 @@ struct SpaceWorkspaceShell<Viewport: View, ObjectsContent: View, InspectorConten
     @ViewBuilder var objectsContent: ObjectsContent
     @ViewBuilder var inspectorContent: InspectorContent
 
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
         CalculatorWorkspaceShell(
             showsObjects: showsObjects,
@@ -70,7 +73,7 @@ struct SpaceWorkspaceShell<Viewport: View, ObjectsContent: View, InspectorConten
             inspectorAccessibilityIdentifier: "space-inspector-panel"
         ) {
             viewport
-                .background(Color(nsColor: .windowBackgroundColor))
+                .background(Color(nsColor: CalculatorCanvasPalette.background(isDark: colorScheme == .dark)))
         } toolbar: {
             SpaceWorkspaceChrome(
                 mode: $hostMode,

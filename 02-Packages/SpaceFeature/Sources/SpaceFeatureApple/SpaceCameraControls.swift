@@ -68,10 +68,18 @@ final class SpaceControlledSceneView: SCNView {
     var onSpatialPointDrag: ((SpaceControlledSceneView, SpaceSpatialPointDragPhase, NSPoint) -> Bool)?
     var onPlotBoxMathPan: ((SIMD2<Double>) -> Void)?
     var onPlotBoxMathZoom: ((Double) -> Void)?
+    func applyCalculatorBackground(_ color: NSColor) {
+        if backgroundColor != color { backgroundColor = color }
+        sceneOverview?.applyCalculatorBackground(color)
+    }
+
     var sceneOverview: SpaceSceneOverviewInsetView? {
         didSet {
             oldValue?.removeFromSuperview()
-            if let sceneOverview { addSubview(sceneOverview) }
+            if let sceneOverview {
+                sceneOverview.applyCalculatorBackground(backgroundColor)
+                addSubview(sceneOverview)
+            }
             needsLayout = true
         }
     }

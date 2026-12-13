@@ -128,20 +128,21 @@ public struct WorkspaceTopToolbar<PanelContent: View>: View {
             }
         }
         .onAppear {
-            syncPanelStates(expansionMap: expansionMap)
+            syncPanelStates(expansionMap: expansionMap, playsTriggerFlight: false)
         }
         .onChange(of: expansionMap) { newExpansionMap in
             syncPanelStates(expansionMap: newExpansionMap)
         }
     }
 
-    private func syncPanelStates(expansionMap: [String: Bool]) {
+    private func syncPanelStates(expansionMap: [String: Bool], playsTriggerFlight: Bool = true) {
         for (id, isExpanded) in expansionMap {
             let current = panelStates[id] ?? MorphPanelRuntimeState()
             if isExpanded && !current.targetExpanded {
                 var next = current
                 next.targetExpanded = true
                 next.generation += 1
+                if playsTriggerFlight && !reduceMotion { next.flightSequence += 1 }
                 let expectedGeneration = next.generation
                 let wasMounted = next.isMounted
                 next.isMounted = true
@@ -151,14 +152,14 @@ public struct WorkspaceTopToolbar<PanelContent: View>: View {
                 panelStates[id] = next
 
                 if wasMounted {
-                    withAnimation(morphAnimation) {
+                    withAnimation(morphAnimation(expanding: true)) {
                         panelStates[id]?.progress = 1
                     }
                 } else {
                     Task { @MainActor in
                         await Task.yield()
                         guard panelStates[id]?.generation == expectedGeneration else { return }
-                        withAnimation(morphAnimation) {
+                        withAnimation(morphAnimation(expanding: true)) {
                             panelStates[id]?.progress = 1
                         }
                     }
@@ -171,7 +172,7 @@ public struct WorkspaceTopToolbar<PanelContent: View>: View {
                 panelStates[id] = next
 
                 if #available(macOS 14.0, *) {
-                    withAnimation(morphAnimation, completionCriteria: .logicallyComplete) {
+                    withAnimation(morphAnimation(expanding: false), completionCriteria: .logicallyComplete) {
                         panelStates[id]?.progress = 0
                     } completion: {
                         guard panelStates[id]?.generation == expectedGeneration,
@@ -179,7 +180,7 @@ public struct WorkspaceTopToolbar<PanelContent: View>: View {
                         panelStates[id]?.isMounted = false
                     }
                 } else {
-                    withAnimation(morphAnimation) {
+                    withAnimation(morphAnimation(expanding: false)) {
                         panelStates[id]?.progress = 0
                     }
                     panelStates[id]?.isMounted = false
@@ -208,7 +209,6 @@ public struct WorkspaceTopToolbar<PanelContent: View>: View {
     }
 
     private func actionButton(_ item: WorkspaceToolbarActionItem) -> some View {
-        let isPanelButton = item.panelAlignment != nil
         let isHighlighted = item.isActive
 
         return triggerButtonView(
@@ -218,7 +218,7 @@ public struct WorkspaceTopToolbar<PanelContent: View>: View {
             style: item.style,
             isActive: isHighlighted,
             isEnabled: item.isEnabled,
-            tracksAnchor: isPanelButton
+            panelAlignment: item.panelAlignment
         ) {
             if activeMenuIdentifier != nil {
                 activeMenuIdentifier = nil
@@ -238,7 +238,7 @@ public struct WorkspaceTopToolbar<PanelContent: View>: View {
             style: menu.style,
             isActive: isHighlighted,
             isEnabled: menu.isEnabled,
-            tracksAnchor: true
+            panelAlignment: .leading
         ) {
             toggleMenu(menu.id)
         }
@@ -251,7 +251,7 @@ public struct WorkspaceTopToolbar<PanelContent: View>: View {
         style: WorkspaceToolbarButtonStyle,
         isActive: Bool,
         isEnabled: Bool,
-        tracksAnchor: Bool,
+        panelAlignment: WorkspaceToolbarPanelAlignment?,
         action: @escaping () -> Void
     ) -> some View {
         let shape: GlassControlShape = switch style {
@@ -267,18 +267,24 @@ public struct WorkspaceTopToolbar<PanelContent: View>: View {
                 isActive: isActive,
                 isEnabled: isEnabled
             )
-            .contentShape(shape)
+            .background {
+                triggerGlassSurface(shape: shape, isPillHighlighted: isPillHighlighted)
+                    .allowsHitTesting(false)
+            }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ToolbarPressStyle(
+            shape: shape,
+            alignment: panelAlignment,
+            panelSize: panelStates[id]?.measuredSize ?? MorphPanelRuntimeState().measuredSize,
+            panelGap: panelGap,
+            flightSequence: panelStates[id]?.flightSequence ?? 0
+        ))
         .disabled(!isEnabled)
         .help(label)
         .accessibilityLabel(label)
         .accessibilityIdentifier(id)
-        .background {
-            triggerGlassSurface(shape: shape, isPillHighlighted: isPillHighlighted)
-        }
         .anchorPreference(key: ToolbarTriggerAnchorKey.self, value: .bounds) { anchor in
-            tracksAnchor ? [id: anchor] : [:]
+            panelAlignment != nil ? [id: anchor] : [:]
         }
     }
 
@@ -505,9 +511,67 @@ public struct WorkspaceTopToolbar<PanelContent: View>: View {
         }
     }
 
-    private var morphAnimation: Animation {
-        reduceMotion ? .easeInOut(duration: 0.18) : .spring(response: 0.40, dampingFraction: 0.82)
+    private func morphAnimation(expanding: Bool) -> Animation {
+        if reduceMotion { return .easeInOut(duration: 0.14) }
+        // Respond promptly, then settle without the spring's size overshoot.
+        return expanding
+            ? .timingCurve(0.20, 0.55, 0.28, 1, duration: 0.32)
+            : .timingCurve(0.32, 0, 0.45, 1, duration: 0.24)
     }
+}
+
+/// Only the painted face moves; the button's layout, hit area and panel anchor stay put.
+private struct ToolbarPressStyle: ButtonStyle {
+    let shape: GlassControlShape
+    let alignment: WorkspaceToolbarPanelAlignment?
+    let panelSize: CGSize
+    let panelGap: CGFloat
+    let flightSequence: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let pressed = configuration.isPressed && isEnabled && !reduceMotion
+        let panelSize = self.panelSize
+        let panelGap = self.panelGap
+        return ZStack {
+            let face = configuration.label
+                .scaleEffect(pressed ? 0.95 : 1)
+                .animation(.easeOut(duration: pressed ? 0.08 : 0.14), value: pressed)
+            if #available(macOS 14.0, iOS 17.0, *),
+               let alignment, isEnabled, !reduceMotion {
+                face.keyframeAnimator(initialValue: ToolbarTriggerFlight(), trigger: flightSequence) { face, pose in
+                    face.visualEffect { content, geometry in
+                        let destination = WorkspaceToolbarMotion.panelDisplacement(
+                            trigger: geometry.size, panel: panelSize, gap: panelGap, alignment: alignment
+                        )
+                        let offset = WorkspaceToolbarMotion.flightOffset(toward: destination, fraction: pose.travel)
+                        return content.scaleEffect(min(1, max(0.87, pose.scale)))
+                            .offset(x: offset.width, y: offset.height)
+                    }
+                } keyframes: { _ in
+                    KeyframeTrack(\.scale) {
+                        CubicKeyframe(0.93, duration: 0.04)
+                        CubicKeyframe(0.87, duration: 0.10, endVelocity: 0)
+                        CubicKeyframe(1, duration: 0.18, startVelocity: 0, endVelocity: 0)
+                    }
+                    KeyframeTrack(\.travel) {
+                        CubicKeyframe(0, duration: 0.04, endVelocity: 0)
+                        CubicKeyframe(0.5, duration: 0.10, startVelocity: 0, endVelocity: 0)
+                        CubicKeyframe(0, duration: 0.18, startVelocity: 0, endVelocity: 0)
+                    }
+                }
+            } else {
+                face
+            }
+        }
+        .contentShape(shape)
+    }
+}
+
+private struct ToolbarTriggerFlight: Sendable {
+    var scale: CGFloat = 1
+    var travel: CGFloat = 0
 }
 
 private struct ExpandableDescriptor: Identifiable {
@@ -527,12 +591,13 @@ private struct ExpandableDescriptor: Identifiable {
     }
 }
 
-private struct MorphPanelRuntimeState {
+private struct MorphPanelRuntimeState: Sendable {
     var measuredSize: CGSize = CGSize(width: 224, height: 140)
     var isMounted = false
     var targetExpanded = false
     var progress: CGFloat = 0
     var generation = 0
+    var flightSequence = 0
 }
 
 private struct MorphGeometry {
@@ -544,44 +609,49 @@ private struct MorphGeometry {
     let dynamicSpacing: CGFloat
     let shellOpacity: CGFloat
     let contentOpacity: CGFloat
+    let bridgeOpacity: CGFloat
 
     init(descriptor: ExpandableDescriptor, triggerRect: CGRect, panelGap: CGFloat, state: MorphPanelRuntimeState) {
         let targetWidth = max(state.measuredSize.width, 40)
         let targetHeight = max(state.measuredSize.height, 40)
         let collapsedSize = min(triggerRect.width, triggerRect.height)
 
-        width = collapsedSize + (targetWidth - collapsedSize) * state.progress
-        height = collapsedSize + (targetHeight - collapsedSize) * state.progress
-        cornerRadius = (collapsedSize / 2) + (22 - (collapsedSize / 2)) * state.progress
+        let progress = min(1, max(0, state.progress))
+        width = collapsedSize + (targetWidth - collapsedSize) * progress
+        height = collapsedSize + (targetHeight - collapsedSize) * progress
+        cornerRadius = (collapsedSize / 2) + (22 - (collapsedSize / 2)) * progress
 
         startCenter = CGPoint(x: triggerRect.midX, y: triggerRect.midY)
-        let targetOriginX: CGFloat = switch descriptor.alignment {
-        case .leading: triggerRect.minX
-        case .trailing: triggerRect.maxX - targetWidth
-        }
-        let targetOriginY = triggerRect.maxY + panelGap
-        let endCenter = CGPoint(
-            x: targetOriginX + targetWidth / 2,
-            y: targetOriginY + targetHeight / 2
+        let displacement = WorkspaceToolbarMotion.panelDisplacement(
+            trigger: triggerRect.size, panel: state.measuredSize, gap: panelGap, alignment: descriptor.alignment
         )
-
         currentCenter = CGPoint(
-            x: startCenter.x + (endCenter.x - startCenter.x) * state.progress,
-            y: startCenter.y + (endCenter.y - startCenter.y) * state.progress
+            x: startCenter.x + displacement.width * progress,
+            y: startCenter.y + displacement.height * progress
         )
 
-        dynamicSpacing = 38 * max(0, 1 - state.progress)
-        shellOpacity = max(0, min(1, state.progress / 0.16))
-        contentOpacity = max(0, min(1, (state.progress - 0.32) / 0.68))
+        dynamicSpacing = 38 * max(0, 1 - progress)
+        shellOpacity = Self.fade(progress, from: 0, to: 0.16)
+        contentOpacity = Self.fade(progress, from: 0.28, to: 0.78)
+        bridgeOpacity = shellOpacity * (1 - Self.fade(progress, from: 0.12, to: 0.48))
+    }
+
+    private static func fade(_ progress: CGFloat, from start: CGFloat, to end: CGFloat) -> CGFloat {
+        let t = min(1, max(0, (progress - start) / (end - start)))
+        return t * t * (3 - 2 * t)
     }
 }
 
 /// Bottom glass layer rendered behind the toolbar triggers inside its own `GlassEffectContainer`.
-private struct MetaballGlassLayer: View {
+private struct MetaballGlassLayer: View, Animatable {
     let descriptor: ExpandableDescriptor
     let triggerRect: CGRect
     let panelGap: CGFloat
-    let state: MorphPanelRuntimeState
+    nonisolated var state: MorphPanelRuntimeState
+    nonisolated var animatableData: CGFloat {
+        get { state.progress }
+        set { state.progress = newValue }
+    }
     let colorScheme: ColorScheme
 
     var body: some View {
@@ -592,7 +662,7 @@ private struct MetaballGlassLayer: View {
             ZStack(alignment: .topLeading) {
                 triggerBridgeAnchor
                     .position(geom.startCenter)
-                    .opacity(geom.shellOpacity * max(0, min(1, 1 - state.progress * 3.0)))
+                    .opacity(geom.bridgeOpacity)
 
                 panelGlass(shape: shape)
                     .frame(width: geom.width, height: geom.height)
@@ -685,11 +755,15 @@ private struct MetaballGlassLayer: View {
 }
 
 /// Crisp foreground content layer rendered above the toolbar and outside any glass container.
-private struct MetaballForegroundLayer<Content: View>: View {
+private struct MetaballForegroundLayer<Content: View>: View, Animatable {
     let descriptor: ExpandableDescriptor
     let triggerRect: CGRect
     let panelGap: CGFloat
-    let state: MorphPanelRuntimeState
+    nonisolated var state: MorphPanelRuntimeState
+    nonisolated var animatableData: CGFloat {
+        get { state.progress }
+        set { state.progress = newValue }
+    }
     let onMeasuredSize: (CGSize) -> Void
     @ViewBuilder let content: () -> Content
 

@@ -476,11 +476,16 @@ package struct PlaneWorkspaceRegionOverlay: View {
 package struct PlaneWorkspaceComplexRegionOverlay: View {
     let layers: [(PlaneWorkspaceRegion,Color)]
     let x: ClosedRange<Double>, y: ClosedRange<Double>
+    let background: Color
+    let foreground: Color
 
-    package init(layers: [(PlaneWorkspaceRegion,Color)], x: ClosedRange<Double>, y: ClosedRange<Double>) {
+    package init(layers: [(PlaneWorkspaceRegion,Color)], x: ClosedRange<Double>, y: ClosedRange<Double>,
+                 background: Color, foreground: Color) {
         self.layers = layers
         self.x = x
         self.y = y
+        self.background = background
+        self.foreground = foreground
     }
 
     package var body: some View {
@@ -500,10 +505,10 @@ package struct PlaneWorkspaceComplexRegionOverlay: View {
                     var axes = Path()
                     axes.move(to:.init(x:0,y:origin.y)); axes.addLine(to:.init(x:size.width,y:origin.y))
                     axes.move(to:.init(x:origin.x,y:0)); axes.addLine(to:.init(x:origin.x,y:size.height))
-                    context.stroke(axes,with:.color(.black.opacity(0.4)))
-                    context.draw(Text("Re").font(.caption).foregroundColor(.black),
+                    context.stroke(axes,with:.color(foreground.opacity(0.4)))
+                    context.draw(Text("Re").font(.caption).foregroundColor(foreground),
                                  at:.init(x:size.width-20,y:min(size.height-12,max(12,origin.y-12))))
-                    context.draw(Text("Im").font(.caption).foregroundColor(.black),
+                    context.draw(Text("Im").font(.caption).foregroundColor(foreground),
                                  at:.init(x:min(size.width-15,max(15,origin.x+15)),y:12))
                     for (plan,boundary,color) in plans {
                         let picture = PlaneRegionTestView.complexPicture(p,plan,includesBoundary:boundary)
@@ -518,14 +523,14 @@ package struct PlaneWorkspaceComplexRegionOverlay: View {
                 .overlay(alignment:.bottomLeading) {
                     if plans.contains(where:{ if case .unsupported = $0.0 { return true }; return false }) {
                         Text("部分复模边界超过当前绘制精度，请缩小视图。")
-                            .font(.caption).foregroundStyle(.black).padding(8)
+                            .font(.caption).foregroundStyle(foreground).padding(8)
                     } else if !plans.isEmpty && plans.allSatisfy({ if case .empty = $0.0 { return true }; return false }) {
-                        Text("空集 ∅").font(.caption).foregroundStyle(.black).padding(8)
+                        Text("空集 ∅").font(.caption).foregroundStyle(foreground).padding(8)
                     }
                 }
             }
         }
-        .background(.white)
+        .background(background)
         .clipped()
         .allowsHitTesting(false)
         .accessibilityLabel("复平面，实轴 Re，虚轴 Im")

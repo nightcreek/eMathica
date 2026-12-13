@@ -1,4 +1,5 @@
 #if canImport(SwiftUI) && canImport(AppKit)
+import CanvasApple
 import CanvasCore
 import DocumentModel
 import Geometry
@@ -19,6 +20,7 @@ private enum PlaneGeometryPointRole: Equatable {
 
 /// First product-facing exact Geometry workflow: author A/B and circle C, then inspect both views.
 struct PlaneGeometryWorkspaceView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
     @Binding private var session: PlaneGeometryDocumentArchiveSession
     private let onClose: (() -> Void)?
@@ -601,7 +603,7 @@ struct PlaneGeometryWorkspaceView: View {
             )
                 .id(session.current.revision.rawValue)
                 .frame(width: 360, height: 300)
-                .background(.white)
+                .background(Color(nsColor: CalculatorCanvasPalette.background(isDark: colorScheme == .dark)))
                 .clipShape(RoundedRectangle(cornerRadius: 10))
                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(.gray.opacity(0.25)))
                 .gesture(

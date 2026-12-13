@@ -9,6 +9,21 @@ import UniformTypeIdentifiers
 
 @MainActor
 struct PlaneWorkspaceRegionTests {
+    @Test func canvasDefaultsFollowAppearanceWhileExplicitChoicesArePreserved() throws {
+        let workspace = try PlaneWorkspaceModel()
+        let light = workspace.resolvedCanvasBackground(isDark: false)
+        let dark = workspace.resolvedCanvasBackground(isDark: true)
+        #expect(workspace.canvasBackgroundPreset == .automatic)
+        #expect(!PlaneWorkspaceModel.isDarkCanvas(light))
+        #expect(PlaneWorkspaceModel.isDarkCanvas(dark))
+        #expect(workspace.axesGridStyle(for: light).axisColor != workspace.axesGridStyle(for: dark).axisColor)
+
+        workspace.selectCanvasBackgroundPreset(.paper)
+        #expect(workspace.resolvedCanvasBackground(isDark: true) == workspace.resolvedCanvasBackground(isDark: false))
+        workspace.selectCanvasBackgroundPreset(.automatic)
+        #expect(workspace.resolvedCanvasBackground(isDark: true) == dark)
+    }
+
     @Test func planeDocumentWritesAndReadsOnlyEmathica() async throws {
         #expect(PlaneWorkspaceFiles.defaultFilename == "Plane.emathica")
         #expect(PlaneWorkspaceFiles.documentType.identifier == "org.emathica.document")

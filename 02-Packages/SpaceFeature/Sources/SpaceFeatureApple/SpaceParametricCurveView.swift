@@ -1,4 +1,5 @@
 import AppKit
+import CanvasApple
 import CanvasCore
 import DocumentModel
 import Formula
@@ -714,7 +715,7 @@ private struct SpaceCurveSceneView: NSViewRepresentable {
         view.scene = context.coordinator.scene
         view.allowsCameraControl = true
         view.autoenablesDefaultLighting = true
-        view.backgroundColor = NSColor(calibratedRed: 0.055, green: 0.075, blue: 0.11, alpha: 1)
+        view.applyCalculatorBackground(CalculatorCanvasPalette.background(isDark: context.environment.colorScheme == .dark))
         view.antialiasingMode = .multisampling4X
         context.coordinator.connectCamera(to: view)
         view.onCameraConfigurationChange = onCameraConfigurationChange
@@ -748,6 +749,7 @@ private struct SpaceCurveSceneView: NSViewRepresentable {
     }
 
     func updateNSView(_ view: SpaceControlledSceneView, context: Context) {
+        view.applyCalculatorBackground(CalculatorCanvasPalette.background(isDark: context.environment.colorScheme == .dark))
         view.onCameraConfigurationChange = onCameraConfigurationChange
         view.onViewportSamplingDomainChange = onViewportSamplingDomainChange
         view.onPlotBoxMathPan = onPlotBoxMathPan

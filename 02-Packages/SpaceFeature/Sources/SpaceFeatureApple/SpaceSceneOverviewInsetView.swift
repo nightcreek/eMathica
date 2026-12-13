@@ -25,8 +25,13 @@ final class SpaceSceneOverviewInsetView: NSView {
         sceneView.allowsCameraControl = false
         sceneView.autoenablesDefaultLighting = true
         sceneView.antialiasingMode = .multisampling2X
-        sceneView.backgroundColor = NSColor(calibratedRed: 0.055, green: 0.075, blue: 0.11, alpha: 1)
+
         addSubview(sceneView)
+    }
+
+    func applyCalculatorBackground(_ color: NSColor) {
+        sceneView.backgroundColor = color
+        layer?.backgroundColor = color.cgColor
     }
 
     required init?(coder: NSCoder) { nil }

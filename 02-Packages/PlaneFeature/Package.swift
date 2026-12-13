@@ -29,7 +29,11 @@ let package = Package(
             .product(name: "SymbolicComputation", package: "SymbolicComputation"),
             .product(name: "CanvasApple", package: "Canvas", condition: .when(platforms: [.macOS])),
         ]),
-        .testTarget(name: "PlaneRegionLabTests", dependencies: ["PlaneRegionLab", .product(name: "MathSemantics", package: "MathSemantics")]),
+        .testTarget(name: "PlaneRegionLabTests", dependencies: [
+            "PlaneRegionLab",
+            .product(name: "MathSemantics", package: "MathSemantics"),
+            .product(name: "CanvasApple", package: "Canvas", condition: .when(platforms: [.macOS])),
+        ]),
         .target(
             name: "PlaneFeature",
             dependencies: [

@@ -10,22 +10,30 @@ import simd
 package struct PlaneComplexSurfaceView: View {
     private let region: ComplexMagnitudeRegion
     private let hue: Color
+    private let isSpatial: Bool
+    private let didReturnToPlane: () -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var resetRequest = UUID()
     @State private var rangeScale = 1.0
 
-    package init?(region workspaceRegion: PlaneWorkspaceRegion, color: Color) {
+    package init?(region workspaceRegion: PlaneWorkspaceRegion, color: Color,
+                  isSpatial: Bool, didReturnToPlane: @escaping () -> Void) {
         guard case .complexMagnitude(let region) = workspaceRegion.drawing, region.isSupported else { return nil }
         self.region = region
         hue = color
+        self.isSpatial = isSpatial
+        self.didReturnToPlane = didReturnToPlane
     }
 
     package var body: some View {
         let range = ComplexMagnitudePlotRange(region, scale: rangeScale)
+        let background = CalculatorCanvasPalette.background(isDark: colorScheme == .dark)
         VStack(spacing: 0) {
             ComplexMagnitudeSceneHost(region: region, tint: NSColor(hue), reducesMotion: reduceMotion,
-                                      resetRequest: resetRequest, range: range,
+                                      resetRequest: resetRequest, range: range, background: background,
+                                      isSpatial: isSpatial, didReturnToPlane: didReturnToPlane,
                                       onZoom: { rangeScale = ComplexMagnitudePlotRange.scaled(rangeScale, by: $0) })
                 .accessibilityLabel("复模三维曲面，实轴、虚轴、高度为模")
                 .accessibilityIdentifier("plane-complex-3d-canvas")
@@ -40,12 +48,12 @@ package struct PlaneComplexSurfaceView: View {
                 }
             }
             .font(.caption)
-            .foregroundStyle(.white)
+            .foregroundStyle(.primary)
             .padding(8)
-            .background(Color(nsColor: ComplexMagnitudeScene.background))
+            .background(Color(nsColor: background))
         }
         .padding(.top, 62)
-        .background(Color(nsColor: ComplexMagnitudeScene.background))
+        .background(Color(nsColor: background))
         .clipped()
     }
 }
@@ -89,6 +97,9 @@ private struct ComplexMagnitudeSceneHost: NSViewRepresentable {
     let reducesMotion: Bool
     let resetRequest: UUID
     let range: ComplexMagnitudePlotRange
+    let background: NSColor
+    let isSpatial: Bool
+    let didReturnToPlane: () -> Void
     let onZoom: (Double) -> Void
 
     func makeCoordinator() -> ComplexMagnitudeScene { ComplexMagnitudeScene() }
@@ -98,19 +109,20 @@ private struct ComplexMagnitudeSceneHost: NSViewRepresentable {
         view.onZoom = onZoom
         let scene = context.coordinator
         view.scene = scene.scene
-        view.backgroundColor = ComplexMagnitudeScene.background
+        scene.setBackground(background, in: view)
         view.antialiasingMode = .multisampling4X
         view.autoenablesDefaultLighting = true
         view.pointOfView = scene.camera
         scene.update(region: region, tint: tint, reset: resetRequest, in: view, range: range)
-        scene.enterSpatialView(in: view, animated: !reducesMotion)
+        scene.setSpatial(isSpatial, in: view, animated: !reducesMotion, didReturn: didReturnToPlane)
         return view
     }
 
     func updateNSView(_ view: ComplexMagnitudeViewport, context: Context) {
         view.onZoom = onZoom
         context.coordinator.update(region: region, tint: tint, reset: resetRequest, in: view, range: range)
-        if reducesMotion { context.coordinator.finishTransitionIfNeeded(in: view) }
+        context.coordinator.setBackground(background, in: view)
+        context.coordinator.setSpatial(isSpatial, in: view, animated: !reducesMotion, didReturn: didReturnToPlane)
     }
 
     static func dismantleNSView(_ view: ComplexMagnitudeViewport, coordinator: ComplexMagnitudeScene) {
@@ -125,7 +137,6 @@ private struct ComplexMagnitudeSceneHost: NSViewRepresentable {
 @MainActor
 final class ComplexMagnitudeScene {
     private static let initialScale = 4.25
-    static let background = NSColor(calibratedRed: 0.055, green: 0.075, blue: 0.11, alpha: 1)
     let scene = SCNScene()
     let camera = SCNNode()
     let surface = SCNNode()
@@ -134,6 +145,8 @@ final class ComplexMagnitudeScene {
     let plainSurface = SCNNode()
     private let tintedSurface = SCNNode()
     private var transition: Task<Void, Never>?
+    private var spatialTarget: Bool?
+    private var lastBackground: NSColor?
     private var lastRegion: ComplexMagnitudeRegion?
     private var lastRange: ComplexMagnitudePlotRange?
     private var lastTint: NSColor?
@@ -148,7 +161,7 @@ final class ComplexMagnitudeScene {
             origin: SCNVector3(0, -half, 0), originAxes: [.x, .depth, .up]
         )
         plotBox.wireframe.name = "plane-complex-fixed-cube"
-        scene.background.contents = Self.background
+        scene.background.contents = CalculatorCanvasPalette.background(isDark: true)
         let optics = SCNCamera()
         optics.usesOrthographicProjection = true
         optics.orthographicScale = Self.initialScale
@@ -189,34 +202,76 @@ final class ComplexMagnitudeScene {
         lastReset = reset
     }
 
+    func setBackground(_ color: NSColor, in view: ComplexMagnitudeViewport) {
+        guard lastBackground != color else { return }
+        scene.background.contents = color
+        view.backgroundColor = color
+        lastBackground = color
+    }
+
     func enterSpatialView(in view: ComplexMagnitudeViewport, animated: Bool) {
-        guard animated else { apply(.space); enableOrbit(in: view); return }
+        setSpatial(true, in: view, animated: animated, didReturn: {})
+    }
+
+    func setSpatial(_ spatial: Bool, in view: ComplexMagnitudeViewport, animated: Bool,
+                    didReturn: @escaping () -> Void) {
+        guard spatialTarget != spatial || (!animated && transition != nil) else { return }
+        let initialMount = spatialTarget == nil
+        spatialTarget = spatial
+        let wasInTransition = transition != nil
+        stop()
+        if wasInTransition && animated {
+            // Reverse from what is currently on screen, not from the previous target.
+            let transform = camera.presentation.simdTransform
+            let scale = surface.presentation.simdScale
+            let boxOpacity = box.presentation.opacity
+            let surfaceOpacity = plainSurface.presentation.opacity
+            removePoseAnimations()
+            camera.simdTransform = transform
+            surface.simdScale = scale
+            box.opacity = boxOpacity
+            plainSurface.opacity = surfaceOpacity
+        }
         view.interactionsEnabled = false
+        let destination: ComplexMagnitudeScenePose = spatial ? .space : .plane
+        guard animated else {
+            removePoseAnimations()
+            apply(destination)
+            if spatial { enableOrbit(in: view) }
+            else { view.isPlaying = false }
+            return
+        }
         view.isPlaying = true
-        // Commit the exact overhead frame before animating three linked transforms.
+        let duration = spatial ? 0.9 : 0.52
         transition = Task { @MainActor [weak self, weak view] in
-            do { try await Task.sleep(for: .milliseconds(32)) } catch { return }
+            do {
+                // On first entry, present one exact overhead frame before tilting.
+                if initialMount { try await Task.sleep(for: .milliseconds(32)) }
+                try Task.checkCancellation()
+            } catch { return }
             guard let self, let view else { return }
             SCNTransaction.begin()
-            SCNTransaction.animationDuration = 0.9
+            SCNTransaction.animationDuration = duration
             SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            apply(.space)
+            apply(destination)
             SCNTransaction.commit()
-            do { try await Task.sleep(for: .milliseconds(940)) } catch { return }
+            do { try await Task.sleep(for: .seconds(duration + 0.04)) } catch { return }
+            guard !Task.isCancelled else { return }
             transition = nil
-            enableOrbit(in: view)
+            if spatial {
+                enableOrbit(in: view)
+            } else {
+                view.isPlaying = false
+                didReturn()
+            }
         }
     }
 
-    func finishTransitionIfNeeded(in view: ComplexMagnitudeViewport) {
-        guard transition != nil else { return }
-        stop()
+    private func removePoseAnimations() {
         camera.removeAllAnimations()
         surface.removeAllAnimations()
         box.removeAllAnimations()
         plainSurface.removeAllAnimations()
-        apply(.space)
-        enableOrbit(in: view)
     }
 
     func stop() {
