@@ -71,6 +71,21 @@ The coordinator rejects `staleRevision`, `targetModuleMissing`, `targetIsNotAudi
 
 Implementation: `eMathica/AudioNotebookPersistenceCoordinator.swift`, `eMathica/AudioNotebookBackendComposition.swift`, and `eMathica/AudioNotebookLibraryFileStore.swift`. Automated App tests cover successful cross-store publication, exact old/new resource resolution, persisted undo/redo, stale-revision rejection before Audio version allocation, same-revision external conflict preservation with cleanup of the unreferenced Audio version, disk reload after that conflict with history reset and workspace notification, external Audio resource reload with loaded-module and follow-source refresh, rejection of a different Notebook identity under the same Document ID, surfaced rollback-cleanup failure, follow-source event delivery with pinned-edge exclusion after a committed resource revision, and independent-copy identity/resource separation plus cleanup after an external snapshot conflict. This coordinator owns one restored `DocumentHistory` and dependency hub for the supplied session; after process restart, construct it from the latest loaded Notebook snapshot. It coordinates only this Audio module update route. Direct external writes that bypass `NotebookWorkspaceFileStore`, multiple domain stores, crash durability, and fsync-qualified save acknowledgement still need a shared host persistence service; adapter mutations of the same local workspace path use the store's advisory sidecar lock.
 
+
+For ordinary page and canvas editing, the App backend exposes `createNotebookEditingSession(_:at:)`
+and `openNotebookEditingSession(at:)`. From the returned `NotebookWorkspaceEditingSession`, take
+`state()` (snapshot, revision-qualified basis, undo/redo flags) together, apply the existing immutable
+Notebook operations to the snapshot content, then `commit(_:basedOn:)` with that basis. Similarly,
+`undo(basedOn:)` and `redo(basedOn:)` publish the resulting snapshot before changing the live session.
+A no-op does not add history or rewrite the archive, but still checks that disk matches. Overlapping
+mutations on one session explicitly report busy while a save is in flight; independent sessions resolve
+the race with an exact-snapshot check. Reconcile an external edit with `reloadFromDisk(basedOn:)`;
+a changed snapshot with matching identities and a nondecreasing revision resets local history and
+invalidates older callbacks. Reopening restores the latest document, not the old session’s undo stack.
+No views or file picker use these entry points yet. This is ordinary workspace-value editing, not a
+multi-provider transaction or a durability-qualified save; specialized Audio/Plane resource operations
+remain separate and never share the session’s in-memory history.
+
 The App composition also provides `createAudioNotebookWorkspace(title:pageTitle:library:workspaceURL:)`. It publishes a new versioned Audio library, creates a single-page workspace containing an `audio.library` module instance, saves the initial `NotebookWorkspaceSnapshot` with create-only collision protection, and loads the created instance through the module catalog. It returns an `AudioNotebookWorkspaceSession` containing the committed snapshot, Audio instance ID, typed `moduleLoadResult`, and ready-to-use persistence coordinator. The normal file-backed path returns `.loaded`; if the catalog reports a typed unavailable/failed result, the workspace remains saved and the caller can inspect/observe or retry module loading. If initial workspace construction or publication fails after library creation, the host removes that newly allocated library; if cleanup also fails, `AudioNotebookBackendCompositionError.creationRollbackFailed` retains both diagnostics. This is a convenience for creating a new Audio-backed Notebook and does not replace the general `NotebookWorkspaceFileStore` or resolve domain modules beyond Audio.
 
 ```swift

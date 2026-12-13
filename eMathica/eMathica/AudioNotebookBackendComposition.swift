@@ -59,6 +59,17 @@ struct AudioNotebookBackendComposition: Sendable {
         self.audioPlaybackController = AudioPlaybackController()
     }
 
+    /// Ordinary Notebook authoring uses the same workspace store as the embedded adapters.
+    func createNotebookEditingSession(
+        _ workspace: NotebookWorkspace, at url: URL
+    ) async throws -> NotebookWorkspaceEditingSession {
+        try await NotebookWorkspaceEditingSession.create(workspace, at: url, store: workspaceStore)
+    }
+
+    func openNotebookEditingSession(at url: URL) async throws -> NotebookWorkspaceEditingSession {
+        try await NotebookWorkspaceEditingSession.open(at: url, store: workspaceStore)
+    }
+
     /// Resolves saved Plane object IDs and exact versioned definition resources for a module restore.
     func loadPlaneModule(_ instance: NotebookModuleInstance) async -> NotebookModuleLoadResult {
         let resolution = await planeFunctionStore.resolutionSet(for: instance)
