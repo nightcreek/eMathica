@@ -62,8 +62,10 @@ public actor NotebookWorkspaceFileStore {
             guard snapshot.revision >= expectedRevision else {
                 throw NotebookWorkspaceFileStoreError.staleRevision
             }
-            if snapshot.revision == expectedRevision, snapshot.content != current.content {
-                throw NotebookWorkspaceFileStoreError.staleRevision
+            if snapshot.revision == expectedRevision {
+                guard try NotebookWorkspaceArchive.hasSamePersistedSnapshot(current, snapshot) else {
+                    throw NotebookWorkspaceFileStoreError.staleRevision
+                }
             }
             try bytes.write(to: url, options: .atomic)
         case .replaceExact(let expectedSnapshot):
@@ -72,8 +74,8 @@ public actor NotebookWorkspaceFileStore {
                   snapshot.documentID == expectedSnapshot.documentID else {
                 throw NotebookWorkspaceFileStoreError.documentIdentityMismatch
             }
-            guard current == expectedSnapshot,
-                  snapshot.revision > expectedSnapshot.revision else {
+            guard snapshot.revision > expectedSnapshot.revision,
+                  try NotebookWorkspaceArchive.hasSamePersistedSnapshot(current, expectedSnapshot) else {
                 throw NotebookWorkspaceFileStoreError.staleRevision
             }
             try bytes.write(to: url, options: .atomic)

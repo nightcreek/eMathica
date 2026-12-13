@@ -43,6 +43,15 @@ actor AudioNotebookLibraryFileStore: AudioNotebookLibraryResourceProvider {
         return try publish(snapshot, libraryID: libraryID, requiringExistingLibrary: true)
     }
 
+    /// Version identity/existence only. The adapter still reads and validates the exact
+    /// archive, so probing the reference does not decode an Audio library twice.
+    func resolution(for resource: NotebookResourceReference) -> NotebookResourceResolution {
+        guard let libraryID = try? Self.libraryID(from: resource),
+              let versionID = Self.versionID(from: resource) else { return .unknown }
+        return fileManager.fileExists(atPath: versionURL(libraryID: libraryID, versionID: versionID).path)
+            ? .resolved : .missing
+    }
+
     func loadAudioLibrary(
         for resource: NotebookResourceReference
     ) async -> AudioNotebookLibraryResourceResult {

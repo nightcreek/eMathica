@@ -70,6 +70,18 @@ struct AudioNotebookBackendComposition: Sendable {
         try await NotebookWorkspaceEditingSession.open(at: url, store: workspaceStore)
     }
 
+    /// Embedded windows restore persisted versions with their own adapters. This
+    /// does not reuse the standalone catalog, injected resolvers or playback transport.
+    func makeEmbeddedPageSession(for snapshot: NotebookWorkspaceSnapshot) throws -> NotebookEmbeddedPageSession {
+        try NotebookEmbeddedPageSession(
+            workspace: snapshot.content, audioStore: libraryStore, planeStore: planeFunctionStore
+        )
+    }
+
+    func makeEmbeddedRevisionSession(for snapshot: NotebookWorkspaceSnapshot) throws -> NotebookEmbeddedRevisionSession {
+        try NotebookEmbeddedRevisionSession(snapshot: snapshot, audioStore: libraryStore, planeStore: planeFunctionStore)
+    }
+
     /// Resolves saved Plane object IDs and exact versioned definition resources for a module restore.
     func loadPlaneModule(_ instance: NotebookModuleInstance) async -> NotebookModuleLoadResult {
         let resolution = await planeFunctionStore.resolutionSet(for: instance)

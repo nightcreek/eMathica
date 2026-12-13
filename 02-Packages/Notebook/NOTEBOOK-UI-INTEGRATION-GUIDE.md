@@ -296,6 +296,16 @@ conversion and visual rendering.
   basis/type errors and use the returned caret/mapping with the Formula editor;
   commit the returned page candidate through Document history. Object ID,
   transform, z-index and group are preserved.
+- The App editing session exposes `insertFormulaBlock(_:on:transform:zIndex:basedOn:)`
+  and `commitFormulaEdit(_:objectID:on:basedOn:)` for canvas formulas. They
+  publish one revision through the existing file-backed history, then return
+  the placed object ID or validated caret/mapping. Pass the captured document
+  basis as well as the Formula-produced edit; failure leaves history untouched.
+- An editor that accumulates several edits before saving can pass their ordered
+  Formula-produced results to `commitFormulaEdits(_:objectID:on:basedOn:)`.
+  It verifies the full chain, then publishes it under one revision and undo step.
+  An empty or broken chain cannot publish partial edits. The receipt's mapping
+  belongs to the last edit only; use its caret to restore the final selection.
 - For formula block editing, `NotebookContent.formulaBlock(id:)` reads the
   block and `replacingFormula(blockID:expectedBasis:with:)` applies a
   Formula-produced `FormulaEditResult` while checking the captured
@@ -303,6 +313,16 @@ conversion and visual rendering.
 - Commit page canvas changes through `workspace.replacingPage` and Document
   history; workspace archive round trips the Formula notation. `NotebookContent`
   blocks use their own content archive and remain a separate structure.
+- To paste a formula snapshot from another workspace or calculator, use
+  `Formula(content: source.content)` for a new Formula basis and a new canvas object ID.
+  On macOS, Plane's `PlaneWorkspaceModel.copySelectedCommittedFormula()` supplies
+  the confirmed notation of the selected explicit row without committing its draft.
+  Pass a non-nil copy into `insertFormulaBlock`; parametric and polar rows are not
+  represented by a single formula in this bridge. No row selection or draft is changed.
+  This copies notation without linking to the source; it does not copy a rendered image or parse LaTeX.
+- The archive persists notation but not the runtime Formula basis. A no-op reload of
+  unchanged storage preserves the live editor basis and undo history; a same-revision
+  external change of persisted notation still conflicts with an exact save.
 - For recognized handwriting, only hand a candidate Formula to the existing
   Formula interpretation route after constructing a matching
   `NotebookRecognitionConfirmation`; Notebook does not parse source strings.

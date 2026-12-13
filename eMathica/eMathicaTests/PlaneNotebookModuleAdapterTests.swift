@@ -2,6 +2,7 @@ import CanvasCore
 import AudioCreation
 import DocumentModel
 import DocumentRuntime
+import Formula
 import Foundation
 import FunctionDefinitions
 import MathSemantics
@@ -565,6 +566,153 @@ struct PlaneNotebookModuleAdapterTests {
         #expect(shared.objectReferences == [reference])
     }
 
+    @Test @MainActor func embeddedWindowAdoptsSavedRevisionWithoutReloadingPeers() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let workspaceURL = root.appendingPathComponent("study.json")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let composition = try AudioNotebookBackendComposition(libraryRootURL: root.appendingPathComponent("audio"))
+        let audioLibrary = try AudioLibrarySnapshot(timbres: [], songs: [])
+        let audioResource = try await composition.libraryStore.create(audioLibrary)
+        let audioID = NotebookModuleInstanceID()
+        let audio = try composition.adapter.makeInstance(id: audioID,
+            configuration: composition.adapter.moduleConfiguration(for: audioResource),
+            displayConfiguration: .empty)
+
+        let planeID = NotebookModuleInstanceID()
+        let planeBase = try composition.planeAdapter.makeInstance(id: planeID,
+            configuration: composition.planeAdapter.moduleConfiguration(viewport: PlaneNotebookViewportValue()),
+            displayConfiguration: .empty)
+        let documentID = DocumentID()
+        let functionEntityID = EntityID()
+        let functionInput = try Self.resolvedFunction(for: functionEntityID).input
+        let functionResource = try await composition.planeFunctionStore.create(
+            documentID: documentID,
+            entityID: functionEntityID,
+            input: functionInput
+        )
+        let functionReference = try NotebookObjectReference(entityID: functionEntityID, role: "function-definition")
+        let planeWithReference = try composition.planeAdapter.addingObjectReferences([functionReference], to: planeBase)
+        let plane = try composition.planeAdapter.addingFunctionResource(functionResource, to: planeWithReference)
+        let page = try NotebookPage(title: "Workspace")
+        let otherPage = try NotebookPage(title: "Other")
+        let audioWindow = NotebookCanvasObject(transform: try NotebookCanvasTransform(x: 0, y: 0, width: 0.5, height: 1),
+                                                content: .embeddedCalculator(audioID))
+        let planeWindow = NotebookCanvasObject(transform: try NotebookCanvasTransform(x: 0.5, y: 0, width: 0.5, height: 1),
+                                                content: .embeddedCalculator(planeID))
+        let formula = try Formula(content: [.symbol("x")])
+        let formulaBlock = NotebookCanvasObject(
+            transform: try NotebookCanvasTransform(x: 0.1, y: 0.1, width: 0.3, height: 0.15),
+            content: .formula(formula)
+        )
+        let pageWithFormula = try page.insertingCanvasObject(formulaBlock)
+        var workspace = try NotebookWorkspace(title: "Math note", pages: [pageWithFormula, otherPage])
+            .addingEmbeddedCalculator(audio, object: audioWindow, to: page.id)
+        workspace = try workspace.addingEmbeddedCalculator(plane, object: planeWindow, to: page.id)
+        let snapshot = NotebookWorkspaceSnapshot(documentID: documentID, revision: .initial, content: workspace)
+        _ = try await composition.workspaceStore.save(snapshot, at: workspaceURL, condition: .createOnly)
+        let reopened = try await composition.workspaceStore.load(at: workspaceURL)
+
+        let editing = try await composition.openNotebookEditingSession(at: workspaceURL)
+        let first = try composition.makeEmbeddedRevisionSession(for: reopened)
+        let second = try composition.makeEmbeddedRevisionSession(for: reopened)
+        try await first.activate(page.id)
+        try await second.activate(page.id)
+        let initialHandles = try #require(try await first.planeSamplingSessions(for: planeID))
+        let oldHandle = try #require(initialHandles.first)
+        let domain = try SamplingDomain(lowerBound: -2, upperBound: 2)
+        let evaluator = PlaneScalarSamplingAdapter(revision: 1).capability
+
+        let before = await editing.state()
+        let missingAudioResource = try NotebookResourceReference(
+            provider: audioResource.provider, key: audioResource.key, version: UUID().uuidString
+        )
+        let missingAudio = try composition.adapter.makeInstance(
+            id: audioID, configuration: composition.adapter.moduleConfiguration(for: missingAudioResource),
+            displayConfiguration: .empty
+        )
+        let changed = try before.snapshot.content.replacingModuleInstance(missingAudio)
+        let saved = try await editing.commit(changed, basedOn: before.basis)
+        let cancelled = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            try await first.refresh(to: saved.snapshot)
+        }
+        await #expect(throws: CancellationError.self) { try await cancelled.value }
+        #expect(await first.state.revision == before.snapshot.revision)
+        #expect(try await first.loadedAudioLibrary(for: audioID)?.snapshot == audioLibrary)
+
+        guard case .adopted(let load, let released) = try await first.refresh(to: saved.snapshot) else {
+            Issue.record("Expected newly saved revision to be adopted"); return
+        }
+        #expect(load?.outcomes.map(\.result) == [.unavailable(.requiredResourceMissing(missingAudioResource)), .loaded])
+        #expect(released?.outcomes.count == 2)
+        #expect(await first.state.activePageID == page.id)
+        #expect(await first.state.revision == saved.snapshot.revision)
+        #expect(try await first.loadedAudioLibrary(for: audioID) == nil)
+        #expect(try await second.loadedAudioLibrary(for: audioID)?.snapshot == audioLibrary)
+        await #expect(throws: PlaneNotebookEmbeddedSamplingSessionError.released) {
+            try await oldHandle.start(domain: domain, quality: .interactivePreview, using: evaluator)
+        }
+        let currentHandles = try #require(try await first.planeSamplingSessions(for: planeID))
+        let current = try #require(currentHandles.first)
+
+        guard case .unchanged = try await first.refresh(to: saved.snapshot) else {
+            Issue.record("Same snapshot must not reload the page"); return
+        }
+        let loadedAgain = try await composition.workspaceStore.load(at: workspaceURL)
+        #expect(loadedAgain.content != saved.snapshot.content)
+        guard case .unchanged = try await first.refresh(to: loadedAgain) else {
+            Issue.record("Reloading an unchanged formula from disk must preserve the live owner")
+            return
+        }
+        let savedPage = try #require(loadedAgain.content.page(id: page.id))
+        let savedBlock = try #require(savedPage.canvas.object(id: formulaBlock.id))
+        let changedBlock = try savedBlock.replacingFormula(Formula(content: [.symbol("z")]))
+        let changedPage = try savedPage.replacingCanvasObject(changedBlock)
+        let changedNotation = NotebookWorkspaceSnapshot(
+            documentID: loadedAgain.documentID,
+            revision: loadedAgain.revision,
+            content: try loadedAgain.content.replacingPage(changedPage)
+        )
+        await #expect(throws: NotebookEmbeddedRevisionSession.RefreshError.conflictingRevision) {
+            try await first.refresh(to: changedNotation)
+        }
+        await #expect(throws: NotebookEmbeddedRevisionSession.RefreshError.olderRevision) {
+            try await first.refresh(to: reopened)
+        }
+        let conflict = NotebookWorkspaceSnapshot(
+            documentID: reopened.documentID, revision: saved.snapshot.revision, content: reopened.content
+        )
+        await #expect(throws: NotebookEmbeddedRevisionSession.RefreshError.conflictingRevision) {
+            try await first.refresh(to: conflict)
+        }
+        let alien = NotebookWorkspaceSnapshot(
+            documentID: DocumentID(), revision: saved.snapshot.revision, content: saved.snapshot.content
+        )
+        await #expect(throws: NotebookEmbeddedRevisionSession.RefreshError.differentWorkspace) {
+            try await first.refresh(to: alien)
+        }
+        let ticket = try await current.start(domain: domain, quality: .interactivePreview, using: evaluator)
+        guard case .acceptedCurrentResult = await current.waitUntilSettled(for: ticket) else {
+            Issue.record("Rejected or redundant revisions must not invalidate the live handle."); return
+        }
+
+        let deletion = try saved.snapshot.content.removingPageAndContents(id: page.id)
+        let deleted = try await editing.commit(deletion.workspace, basedOn: saved.basis)
+        guard case .adopted(nil, let removal) = try await first.refresh(to: deleted.snapshot) else {
+            Issue.record("Deleting the active page must leave the window inactive"); return
+        }
+        #expect(removal?.outcomes.count == 2)
+        #expect(await first.state.activePageID == nil)
+        #expect(await second.state.activePageID == page.id)
+        await #expect(throws: PlaneNotebookEmbeddedSamplingSessionError.released) {
+            try await current.start(domain: domain, quality: .interactivePreview, using: evaluator)
+        }
+        try await first.activate(otherPage.id)
+        #expect(await first.state.activePageID == otherPage.id)
+        try await first.deactivate()
+        try await second.deactivate()
+    }
+
     @Test @MainActor func oneWorkspacePersistsAndRestoresPlaneAndAudioModulesTogether() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let workspaceURL = root.appendingPathComponent("study.json")
@@ -636,6 +784,67 @@ struct PlaneNotebookModuleAdapterTests {
             return
         }
         #expect(candidate.segments.first?.samples.contains(where: { abs($0.x - $0.y) < 1e-12 }) == true)
+
+        // Two product windows reopen the same persisted IDs. Neither window's catalog
+        // can release the other window's, or the existing standalone adapter's, state.
+        let firstWindow = try composition.makeEmbeddedPageSession(for: reopened)
+        let secondWindow = try composition.makeEmbeddedPageSession(for: reopened)
+        for window in [firstWindow, secondWindow] {
+            guard case .activated(let loaded, _) = try await window.activate(page.id) else {
+                Issue.record("Expected window activation"); return
+            }
+            #expect(loaded.outcomes.map(\.result) == [.loaded, .loaded])
+            #expect(await window.loadedAudioLibrary(for: audioID)?.snapshot == audioLibrary)
+            let embedded = try #require(await window.planeSamplingSessions(for: planeID))
+            #expect(embedded.first?.entityID == functionEntityID)
+        }
+        let firstHandles = try #require(await firstWindow.planeSamplingSessions(for: planeID))
+        let firstHandle = try #require(firstHandles.first)
+        let secondHandles = try #require(await secondWindow.planeSamplingSessions(for: planeID))
+        let secondHandle = try #require(secondHandles.first)
+        try await firstWindow.deactivate()
+        #expect(await firstWindow.activePageID == nil)
+        #expect(await firstWindow.loadedAudioLibrary(for: audioID) == nil)
+        #expect(await firstWindow.planeSamplingSessions(for: planeID) == nil)
+        #expect(await secondWindow.activePageID == page.id)
+        #expect(await secondWindow.loadedAudioLibrary(for: audioID)?.snapshot == audioLibrary)
+        #expect(await secondWindow.planeSamplingSessions(for: planeID)?.count == 1)
+        #expect(await composition.adapter.loadedLibrary(for: audioID)?.snapshot == audioLibrary)
+        #expect(await composition.planeAdapter.embeddedSamplingSessions(for: planeID)?.count == 1)
+        let domain = try SamplingDomain(lowerBound: -2, upperBound: 2)
+        let evaluator = PlaneScalarSamplingAdapter(revision: 1).capability
+        await #expect(throws: PlaneNotebookEmbeddedSamplingSessionError.released) {
+            try await firstHandle.start(domain: domain, quality: .interactivePreview, using: evaluator)
+        }
+        let secondTicket = try await secondHandle.start(domain: domain, quality: .interactivePreview, using: evaluator)
+        guard case .acceptedCurrentResult = await secondHandle.waitUntilSettled(for: secondTicket) else {
+            Issue.record("Closing the first window must leave the second window's sampler live.")
+            return
+        }
+        try await secondWindow.deactivate()
+        #expect(await composition.planeAdapter.embeddedSamplingSessions(for: planeID)?.count == 1)
+
+        let missingAudioResource = try NotebookResourceReference(
+            provider: audioResource.provider, key: audioResource.key,
+            version: UUID().uuidString.lowercased()
+        )
+        let missingAudio = try composition.adapter.makeInstance(
+            id: audioID, configuration: composition.adapter.moduleConfiguration(for: missingAudioResource),
+            displayConfiguration: .empty
+        )
+        let partial = NotebookWorkspaceSnapshot(
+            documentID: reopened.documentID, revision: reopened.revision,
+            content: try reopened.content.replacingModuleInstance(missingAudio)
+        )
+        let partialWindow = try composition.makeEmbeddedPageSession(for: partial)
+        guard case .activated(let partialReport, _) = try await partialWindow.activate(page.id) else {
+            Issue.record("A missing Audio version must not block the whole page."); return
+        }
+        #expect(partialReport.outcomes.map(\.result) == [.unavailable(.requiredResourceMissing(missingAudioResource)), .loaded])
+        #expect(await partialWindow.loadedAudioLibrary(for: audioID) == nil)
+        #expect(await partialWindow.planeSamplingSessions(for: planeID)?.count == 1)
+        try await partialWindow.deactivate()
+        #expect(await composition.adapter.loadedLibrary(for: audioID)?.snapshot == audioLibrary)
 
         await composition.moduleCatalog.release(
             instanceID: planeID,

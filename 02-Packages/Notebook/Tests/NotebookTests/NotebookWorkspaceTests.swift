@@ -1181,10 +1181,69 @@ struct NotebookWorkspaceTests {
         #expect(await cancellationProbe.wasReleased == false)
     }
 
+    @Test(arguments: [0, 1, 2])
+    func cancelledPageTransitionRollsBackOnlyExclusiveTargetLoads(mode: Int) async throws {
+        let previousType = NotebookModuleTypeID(rawValue: "fixture.rollback.previous")
+        let availableType = NotebookModuleTypeID(rawValue: "fixture.rollback.available")
+        let retainedType = NotebookModuleTypeID(rawValue: "fixture.rollback.no-release")
+        let waitingType = NotebookModuleTypeID(rawValue: "fixture.rollback.waiting")
+        let previous = try NotebookModuleInstance(moduleType: previousType, moduleVersion: "1")
+        let available = try NotebookModuleInstance(moduleType: availableType, moduleVersion: "1")
+        let retained = try NotebookModuleInstance(moduleType: retainedType, moduleVersion: "1")
+        let waiting = try NotebookModuleInstance(moduleType: waitingType, moduleVersion: "1")
+        let source = try NotebookPage(title: "Source", moduleInstanceIDs: [previous.id])
+        let target = try NotebookPage(title: "Target", moduleInstanceIDs: [available.id, retained.id, waiting.id])
+        let workspace = try NotebookWorkspace(title: "Transition", pages: [source, target],
+                                             moduleInstances: [previous, available, retained, waiting])
+        let recorder = FixtureTransitionReleaseRecorder()
+        let track: @Sendable (NotebookModuleInstanceID) async -> Void = { id in
+            await recorder.record(id, inCancelledTask: Task.isCancelled)
+        }
+        let catalog = try NotebookModuleCatalog(adapters: [
+            FixtureModuleAdapter(typeID: previousType, onRelease: track),
+            FixtureModuleAdapter(typeID: availableType, onRelease: track),
+            FixtureModuleAdapter(typeID: retainedType, supportsOnDemandRelease: false, onRelease: track),
+            FixtureModuleAdapter(typeID: waitingType, onRelease: track),
+        ])
+        let gate = FixtureResolutionGate()
+        let task = Task {
+            try await catalog.transitionPage(
+                from: mode == 2 ? target.id : source.id, to: target.id, in: workspace,
+                retention: .releasePreviousAfterLoadAttempt,
+                targetCancellation: mode == 0 ? .keepTargetSessions : .releaseLoadedTargetIfCancelled
+            ) { instance in
+                if instance.id == waiting.id { return await gate.resolve() }
+                return NotebookModuleReferenceResolutionSet()
+            }
+        }
+        await gate.waitUntilStarted()
+        task.cancel()
+        await gate.resume(with: NotebookModuleReferenceResolutionSet())
+        let result = try await task.value
+        #expect(result.targetPageLoad.outcomes.map(\.result) == [.loaded, .loaded, .cancelled])
+        #expect(result.previousPageRelease == nil)
+        let releases = await recorder.records
+        if mode == 1 {
+            #expect(result.cancelledTargetCleanup?.pageID == target.id)
+            #expect(result.cancelledTargetCleanup?.outcomes == [
+                .init(instanceID: available.id, disposition: .delegated),
+                .init(instanceID: retained.id, disposition: .ignored(.capabilityNotSupported)),
+            ])
+            #expect(releases.map(\.id) == [available.id])
+            #expect(releases.allSatisfy { !$0.inCancelledTask })
+        } else {
+            #expect(result.cancelledTargetCleanup == nil)
+            #expect(releases.isEmpty)
+        }
+    }
+
     @Test func cancelledLoadReleasesLateAdapterResult() async throws {
         let moduleType = NotebookModuleTypeID(rawValue: "fixture.cancellable")
         let probe = FixtureLoadProbe()
-        let adapter = try FixtureModuleAdapter(typeID: moduleType, loadProbe: probe)
+        let recorder = FixtureTransitionReleaseRecorder()
+        let adapter = try FixtureModuleAdapter(typeID: moduleType, loadProbe: probe, onRelease: { id in
+            await recorder.record(id, inCancelledTask: Task.isCancelled)
+        })
         let catalog = try NotebookModuleCatalog(adapters: [adapter])
         let instance = try catalog.makeInstance(of: moduleType)
 
@@ -1194,6 +1253,9 @@ struct NotebookWorkspaceTests {
 
         #expect(await loadTask.value == .cancelled)
         #expect(await probe.wasReleased)
+        let releases = await recorder.records
+        #expect(releases.map(\.id) == [instance.id])
+        #expect(releases.allSatisfy { !$0.inCancelledTask })
     }
 
     @Test func independentCopyMustBeProducedByOwningAdapter() throws {
@@ -1419,6 +1481,7 @@ struct NotebookWorkspaceTests {
 private struct FixtureModuleAdapter: NotebookModuleAdapter {
     let descriptor: NotebookModuleDescriptor
     let loadProbe: FixtureLoadProbe?
+    let onRelease: (@Sendable (NotebookModuleInstanceID) async -> Void)?
     let validationDiagnostics: [NotebookModuleDiagnostic]
     let aliasesIndependentCopyReferences: Bool
     let producesFreshIndependentCopyReferences: Bool
@@ -1431,11 +1494,13 @@ private struct FixtureModuleAdapter: NotebookModuleAdapter {
         supportsRestore: Bool = true,
         supportsOnDemandRelease: Bool = true,
         loadProbe: FixtureLoadProbe? = nil,
+        onRelease: (@Sendable (NotebookModuleInstanceID) async -> Void)? = nil,
         validationDiagnostics: [NotebookModuleDiagnostic] = [],
         aliasesIndependentCopyReferences: Bool = false,
         producesFreshIndependentCopyReferences: Bool = false
     ) throws {
         self.loadProbe = loadProbe
+        self.onRelease = onRelease
         self.validationDiagnostics = validationDiagnostics
         self.aliasesIndependentCopyReferences = aliasesIndependentCopyReferences
         self.producesFreshIndependentCopyReferences = producesFreshIndependentCopyReferences
@@ -1499,6 +1564,7 @@ private struct FixtureModuleAdapter: NotebookModuleAdapter {
 
     func release(instanceID: NotebookModuleInstanceID) async {
         await loadProbe?.markReleased()
+        await onRelease?(instanceID)
     }
 
     func observe(instanceID: NotebookModuleInstanceID) -> AsyncStream<NotebookModuleStateEvent> {
@@ -1564,6 +1630,13 @@ private struct FixtureModuleAdapter: NotebookModuleAdapter {
             objectReferenceMap: objectMap,
             resourceReferenceMap: resourceMap
         )
+    }
+}
+
+private actor FixtureTransitionReleaseRecorder {
+    private(set) var records: [(id: NotebookModuleInstanceID, inCancelledTask: Bool)] = []
+    func record(_ id: NotebookModuleInstanceID, inCancelledTask: Bool) {
+        records.append((id, inCancelledTask))
     }
 }
 

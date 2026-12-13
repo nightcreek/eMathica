@@ -302,24 +302,49 @@ public struct NotebookTextRun: Hashable, Codable, Sendable {
 public struct NotebookTextParagraph: Hashable, Codable, Sendable {
     public let runs: [NotebookTextRun]
     public let listKind: NotebookTextListKind?
-    public init(runs: [NotebookTextRun], listKind: NotebookTextListKind? = nil) { self.runs = runs; self.listKind = listKind }
+    public let formula: Formula?
+
+    public init(runs: [NotebookTextRun], listKind: NotebookTextListKind? = nil) {
+        self.runs = runs; self.listKind = listKind; self.formula = nil
+    }
+
+    public init(formula: Formula) {
+        self.runs = []; self.listKind = nil; self.formula = formula
+    }
+
+    private enum CodingKeys: String, CodingKey { case runs, listKind, formula }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        let runs = try values.decode([NotebookTextRun].self, forKey: .runs)
+        let listKind = try values.decodeIfPresent(NotebookTextListKind.self, forKey: .listKind)
+        if let formula = try values.decodeIfPresent(Formula.self, forKey: .formula) {
+            guard runs.isEmpty, listKind == nil else {
+                throw DecodingError.dataCorruptedError(forKey: .formula, in: values,
+                    debugDescription: "A Notebook formula paragraph cannot also contain text runs or a list marker.")
+            }
+            self.init(formula: formula)
+        } else {
+            self.init(runs: runs, listKind: listKind)
+        }
+    }
 
     public func insertingRun(_ run: NotebookTextRun, at index: Int) throws -> Self {
-        guard (0...runs.count).contains(index) else { throw NotebookCanvasError.textIndexOutOfBounds }
+        guard formula == nil, (0...runs.count).contains(index) else { throw NotebookCanvasError.textIndexOutOfBounds }
         var next = runs
         next.insert(run, at: index)
         return Self(runs: next, listKind: listKind)
     }
 
     public func replacingRun(at index: Int, with run: NotebookTextRun) throws -> Self {
-        guard runs.indices.contains(index) else { throw NotebookCanvasError.textIndexOutOfBounds }
+        guard formula == nil, runs.indices.contains(index) else { throw NotebookCanvasError.textIndexOutOfBounds }
         var next = runs
         next[index] = run
         return Self(runs: next, listKind: listKind)
     }
 
     public func removingRun(at index: Int) throws -> Self {
-        guard runs.indices.contains(index) else { throw NotebookCanvasError.textIndexOutOfBounds }
+        guard formula == nil, runs.indices.contains(index) else { throw NotebookCanvasError.textIndexOutOfBounds }
         var next = runs
         next.remove(at: index)
         return Self(runs: next, listKind: listKind)
@@ -880,7 +905,11 @@ public struct NotebookCanvasObject: Hashable, Codable, Sendable {
 
     func copiedContent(moduleInstanceIDMap: [NotebookModuleInstanceID: NotebookModuleInstanceID]) throws -> NotebookCanvasObjectContent {
         switch content {
-        case .text(let value): return .text(value)
+        case .text(let value):
+            return .text(NotebookTextContent(paragraphs: try value.paragraphs.map { paragraph in
+                guard let formula = paragraph.formula else { return paragraph }
+                return .init(formula: try Formula(content: formula.content))
+            }))
         case .formula(let value): return .formula(try Formula(content: value.content))
         case .handwriting(let ink):
             var groupMap: [UUID: UUID] = [:]
@@ -924,6 +953,9 @@ public struct NotebookCanvasObject: Hashable, Codable, Sendable {
         switch content {
         case .text(let text):
             for paragraph in text.paragraphs {
+                if paragraph.formula != nil, (!paragraph.runs.isEmpty || paragraph.listKind != nil) {
+                    throw NotebookCanvasError.invalidTextContent
+                }
                 for run in paragraph.runs {
                     if let style = run.style {
                         _ = try NotebookTextStyle(fontFamily: style.fontFamily, pointSize: style.pointSize,

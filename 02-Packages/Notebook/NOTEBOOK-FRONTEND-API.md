@@ -301,6 +301,28 @@ for await event in subscription.updates {
 
 `NotebookDependencyEventHub.init(workspace:maximumBufferedEvents:)` rejects a nonpositive buffer limit; `replaceWorkspace(_:)` rejects a different Notebook identity. Automated coverage verifies delivery, bounded overflow/resync, acknowledgement, resumed delivery, committed workspace replacement notification, invalid buffer capacity, and Notebook identity protection. The host still supplies the authoritative source change signal and consumer adapters; the print/reload comments above stand in for host-specific adapter and Document calls.
 
+## Single active Notebook page (host-owned)
+
+The backend `NotebookPageModuleSession` is for one immutable workspace value and an explicitly
+exclusive adapter scope. Start it with no sessions already loaded, then call `activate(pageID)`.
+It loads target modules in saved order, adopts the new page once destination restoration succeeds
+or supplies non-cancellation diagnostics, and releases the prior page. A same-page call is a no-op.
+Cancelling before adoption leaves the earlier page intact and recovers successful cold-target loads.
+A second activation or deactivation during the previous operation is rejected explicitly rather than
+overlapping two release paths. Providers that can restore but not release are refused before loading;
+unknown/non-restorable providers remain per-module diagnostics.
+Call `deactivate()` before discarding an owner or replacing its workspace, including when swapping
+in a newer Document revision. Do not share an adapter namespace with an existing standalone or
+Notebook workspace session, or bypass this owner by using its catalog directly. This contract
+does not install a product navigator, retain a page cache, or manage cross-provider resources.
+
+The App backend factory `makeEmbeddedPageSession(for:)` supplies that exclusive scope for persisted
+Plane and Audio modules. Create one owner per window, even for the same saved Notebook identity. The
+owners share versioned file stores, not catalogs, adapter session state, sampling leases or playback
+transport. A missing version is a per-module outcome and does not prevent its sibling from opening.
+The factory deliberately does not reuse standalone adapters, injected resolvers or extra providers.
+This is a backend entry point, not a change to App navigation or audio playback ownership.
+
 ## Module discovery, creation, load, release, and state events
 
 A host constructs `NotebookModuleCatalog(adapters:)` for the operation/session lifetime. It has no global registry. Each `NotebookModuleAdapter` supplies a `NotebookModuleDescriptor`, including versions, configuration schema versions, capabilities, and display name. The protocol provides `makeInstance`, `validate`, async `load`, async `release`, `observe`, and `prepareIndependentCopy`. Adapter loading is cooperatively cancellable: adapters should check Swift task cancellation during long work and avoid publishing partial state. `NotebookModuleLoadResult.cancelled` is returned if the catalog's caller is cancelled before loading begins or cancellation is observed after the adapter returns. If a late adapter result arrives after cancellation, the catalog calls `release` when `.onDemandRelease` is advertised. An adapter that ignores cancellation cannot be interrupted by the catalog while its async call remains suspended.
@@ -317,6 +339,15 @@ Catalog entry points:
 - `loadModules(onPage:in:resolving:)` validates the workspace/page and visits its module instances in saved page order. The host resolver returns a `NotebookModuleReferenceResolutionSet` for each instance; the catalog still validates complete object/resource resolution before the adapter is called. `NotebookModulePageLoadReport.outcomes` has one `NotebookModulePageLoadOutcome` per page instance, including independent `.unavailable`, `.failed`, and `.cancelled` results, so one broken module does not conceal sibling outcomes. If the caller task is cancelled, unfinished instances are reported cancelled; a resolver that ignores cancellation must return before the catalog can proceed.
 - `releaseModules(onPage:in:)` validates the same page and returns one ordered `NotebookModulePageReleaseOutcome` per instance. Its `disposition` has type `NotebookModuleReleaseDisposition` and is `.delegated` or `.ignored(reason:)`, where `NotebookModuleReleaseIgnoredReason` distinguishes `.providerNotRegistered` and `.capabilityNotSupported`. A delegated call is not evidence that an OS/platform resource was physically freed. The host chooses when to load the destination page and release the previous page; these batch APIs do not impose an eviction policy or mutate Notebook state.
 - `transitionPage(from:to:in:retention:resolving:)` validates both named pages, loads the destination in page order, and returns a `NotebookModulePageTransitionReport` containing `targetPageLoad` and optional `previousPageRelease`. `NotebookModulePageTransitionRetention.keepPreviousLoaded` leaves prior sessions alone; `.releasePreviousAfterLoadAttempt` delegates release after all destination outcomes have been returned, including non-cancellation unavailable/failed outcomes. A cancelled task or any `.cancelled` destination outcome suppresses previous-page release. Transitioning to the same page never releases it. This operation does not change the active UI page or commit workspace state. `NotebookWorkspaceTests.pageTransitionUsesExplicitRetentionPolicyAndPreservesPreviousSessionsOnCancellation` covers retention, unavailable destination modules, and cancellation preservation.
+- A host that owns an initially unloaded destination exclusively for this attempt can pass
+  `targetCancellation: .releaseLoadedTargetIfCancelled`. On cancellation, successful destination
+  loads are rolled back in page order and reported in `cancelledTargetCleanup`. Unsupported releases
+  are reported as ignored, and the prior page is left alone. A same-page refresh never rolls back
+  the page. The default `.keepTargetSessions` preserves earlier successful destination loads for a
+  potentially warm target. An adapter finishing after cancellation is cleaned up by its individual
+  load path, not released a second time by the page rollback. Cleanup is awaited but runs outside
+  the cancelled load task's cancellation state. This is not a cache, an active-page owner, or a
+  promise of physical platform resource release.
 - `observe(instanceID:moduleType:)` returns the adapter's `AsyncStream<NotebookModuleStateEvent>`. An unknown provider emits one `.unavailable(.providerNotRegistered)` event and finishes. A registered provider without `.stateEvents` emits `.unavailable(.capabilityNotSupported(.stateEvents))` and finishes.
 - `validateDependencyConsumer(of:in:)` checks that the dependency consumer exists in the supplied, structurally valid workspace, has a registered adapter, and that its descriptor contains `.dependencies`. It returns `Void`; unknown consumers throw `NotebookWorkspaceError.moduleNotFound`, unregistered providers throw `NotebookModuleLoadError.unavailable(.providerNotRegistered)`, and unsupported providers throw `NotebookModuleCatalogError.dependencyCapabilityNotSupported`. It is a preflight only; `workspace.addingDependency(_:)` still constructs the immutable candidate, and the host commits it through Document. Loading an older workspace does not discard edges solely because a provider is currently unavailable.
 - `prepareSharedReferenceCopy(of:as:)` requires `.sharedReferenceCopy`, a supported source module/configuration version, no provider validation diagnostics, and an instance ID distinct from the source. It creates only a new module-instance value that retains the source references/configuration/layout. It does not duplicate dependency edges or publish a workspace edit. `prepareIndependentCopy(of:as:)` likewise requires a distinct instance ID.
@@ -504,3 +535,13 @@ These exact cases complement the typed error and state summaries above:
 The corresponding call labels include `settingBackground(background:)`, `erasingStroke(objectID:strokeID:from:)`, `erasingStroke(objectID:strokeID:centeredAt:radius:)`, and `groupingCanvasObjects(objectIDs:as:)`. The circular eraser clips a stroke against a circle in stroke-local coordinates, interpolates surviving boundary points and preserves timestamp/pressure data. First fragment keeps the original stroke ID; later fragments receive fresh IDs. Radius must be finite and positive; a miss is an immutable no-op and a fully covered stroke is removed. The host converts pointer coordinates into stroke-local coordinates and commits the returned page candidate through Document history. `NotebookCanvasStrokeStyle.brush` selects `.pen` or `.highlighter`; `NotebookCanvas.background` contains the page's `NotebookPageBackground`.
 The API also exposes `copyingPage(id:as:title:at:moduleCopies:)`, `copyingCanvasGroup(_:withIDs:at:)`, `copyingAndTransformingCanvasObjects(ids:withIDs:around:scale:rotationRadians:translation:at:)`, and `removingPageAndContents(id:dependencyPolicy:)`. `NotebookWorkspaceEdit` contains `removedModuleInstanceIDs`, `removedCanvasObjectIDs`, and `unreferencedResourceCandidates`; `NotebookPageRemovalPolicy` is `.rejectIfReferenced` or `.removeIncidentDependencies`; errors include `pageHasDependencies` and `invalidPageCopyModuleMapping`.
 `NotebookWorkspace.allResourceReferences` includes de-duplicated resource keys from module-owned resources, page media objects, and `.resource` dependency sources; `NotebookCanvas.resourceReferences` enumerates page media resources. Page deletion includes removed resource dependency sources in its cleanup candidates and subtracts references that remain elsewhere in the candidate workspace. These values are workspace-local evidence only; the host must union references from every durable workspace and retained history snapshot before deleting shared bytes. `NotebookCanvasError.missingCalculatorCopy` identifies an embedded calculator whose copied module ID is absent from the supplied page-copy map.
+
+### Mixed-text formula publication (Notebook v9 candidate)
+
+Formula paragraphs are structured notation inside an ordinary text object. The page-level `replacingCanvasTextFormula(objectID:paragraphIndex:expectedBasis:with:)` validates the live formula basis and edit mapping. The host's `NotebookWorkspaceEditingSession.commitTextFormulaEdits(_:objectID:paragraphIndex:on:basedOn:)` applies consecutive edits to one formula paragraph and atomically publishes the candidate against the exact expected document snapshot. It returns one revision and the last caret/mapping only after save; a broken edit chain or competing writer cannot publish a prefix. This is a backend command, not an inline-layout or UI entry point.
+
+For a new formula paragraph, the host command `insertTextFormula(_:objectID:at:on:basedOn:)` takes a zero-based paragraph boundary (including the end) from the expected document revision. It snapshots the Formula into an independent runtime identity and publishes the insertion as one undoable revision within the original text object. It does not place a formula inside a text run.
+
+`removeTextFormula(objectID:paragraphIndex:expectedFormulaBasis:on:basedOn:)` removes only the matching Formula paragraph. It rejects text paragraphs and mismatched Formula identity even at a valid index. The containing object, position and other paragraphs are preserved even if no paragraphs remain.
+
+The paragraph decoder also accepts legacy text paragraphs without a `formula` key. A formula paragraph cannot carry text runs or a list marker; such a payload is rejected at the paragraph boundary, including standalone decoding.

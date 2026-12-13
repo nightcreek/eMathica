@@ -72,6 +72,17 @@ public enum NotebookWorkspaceArchive {
         return data
     }
 
+    /// Compares persisted values, not runtime edit identities. In particular, opening a file
+    /// gives every Formula a fresh basis while retaining exactly the same authored notation.
+    /// Also compares the document ID, revision and all other fields in the snapshot envelope.
+    public static func hasSamePersistedSnapshot(
+        _ lhs: NotebookWorkspaceSnapshot, _ rhs: NotebookWorkspaceSnapshot
+    ) throws -> Bool {
+        guard lhs.documentID == rhs.documentID, lhs.revision == rhs.revision else { return false }
+        if lhs == rhs { return true }
+        return try encode(lhs) == encode(rhs)
+    }
+
     public static func decodeSnapshot(_ data: Data) throws -> NotebookWorkspaceSnapshot {
         guard data.count <= maximumArchiveBytes else { throw NotebookWorkspaceArchiveError.resourceLimitExceeded }
         let envelope: SnapshotEnvelope

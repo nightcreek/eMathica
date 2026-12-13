@@ -329,7 +329,34 @@ public struct NotebookPage: Hashable, Codable, Sendable {
         guard case .formula(let currentFormula) = object.content else {
             throw NotebookCanvasError.invalidFormulaContent
         }
-        guard currentFormula.basis == expectedBasis,
+        try Self.validateCanvasFormulaEdit(editResult, current: currentFormula, expectedBasis: expectedBasis)
+        return NotebookCanvasFormulaUpdate(
+            page: try replacingCanvasObject(object.replacingFormula(editResult.formula)),
+            editResult: editResult
+        )
+    }
+
+    /// Edits one structured Formula paragraph without rebuilding the surrounding text.
+    /// Paragraph indices locate the target; its Formula basis rejects stale or redirected callbacks.
+    public func replacingCanvasTextFormula(objectID: UUID, paragraphIndex: Int, expectedBasis: FormulaBasis,
+                                           with editResult: FormulaEditResult) throws -> NotebookCanvasFormulaUpdate {
+        guard let object = canvas.object(id: objectID) else { throw NotebookCanvasError.objectNotFound(objectID) }
+        guard case .text(let text) = object.content else { throw NotebookCanvasError.invalidTextContent }
+        guard text.paragraphs.indices.contains(paragraphIndex) else { throw NotebookCanvasError.textIndexOutOfBounds }
+        guard let formula = text.paragraphs[paragraphIndex].formula else {
+            throw NotebookCanvasError.invalidFormulaContent
+        }
+        try Self.validateCanvasFormulaEdit(editResult, current: formula, expectedBasis: expectedBasis)
+        let updatedText = try text.replacingParagraph(at: paragraphIndex, with: .init(formula: editResult.formula))
+        return NotebookCanvasFormulaUpdate(
+            page: try replacingCanvasObject(object.replacingText(updatedText)),
+            editResult: editResult
+        )
+    }
+
+    private static func validateCanvasFormulaEdit(_ editResult: FormulaEditResult, current: Formula,
+                                                  expectedBasis: FormulaBasis) throws {
+        guard current.basis == expectedBasis,
               editResult.mapping.sourceBasis == expectedBasis else {
             throw NotebookCanvasError.staleFormulaBasis
         }
@@ -338,11 +365,6 @@ public struct NotebookPage: Hashable, Codable, Sendable {
               (try? editResult.formula.position(at: editResult.caret.address)) == editResult.caret else {
             throw NotebookCanvasError.invalidFormulaEditResult
         }
-        let updatedObject = try object.replacingFormula(editResult.formula)
-        return NotebookCanvasFormulaUpdate(
-            page: try replacingCanvasObject(updatedObject),
-            editResult: editResult
-        )
     }
 
     public func removingCanvasObject(id objectID: UUID) throws -> Self {

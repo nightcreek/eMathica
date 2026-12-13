@@ -133,6 +133,42 @@ struct PlaneFormalWorkspaceTests {
         await workspace.cancelSamplingForHostDeparture()
     }
 
+    @Test func notebookFormulaCopyDoesNotReadOrCommitDraft() async throws {
+        let workspace = try PlaneWorkspaceModel()
+        let plot = workspace.selectedPlot
+        #expect(try workspace.copySelectedCommittedFormula() == nil)
+        plot.beginWorkspaceDraft()
+        plot.receiveKeyboardIntent(.insertSymbol("x"))
+        plot.receiveKeyboardIntent(.insertComparison(.lessThan))
+        plot.receiveKeyboardIntent(.insertNumber("1"))
+        try #require(plot.commitWorkspaceDraft())
+        let original = try #require(plot.committedNotation(for: .explicitFunction))
+
+        plot.beginWorkspaceDraft()
+        plot.receiveKeyboardIntent(.deleteBackward)
+        plot.receiveKeyboardIntent(.insertNumber("2"))
+        let currentDraft = plot.host.currentEditingFormula
+        let copiedBeforeCommit = try workspace.copySelectedCommittedFormula()
+        let beforeCommit = try #require(copiedBeforeCommit)
+        #expect(beforeCommit.content == original.content)
+        #expect(beforeCommit.basis != original.basis)
+        #expect(plot.isEditingWorkspaceFormula)
+        #expect(plot.host.currentEditingFormula == currentDraft)
+        #expect(currentDraft.content != beforeCommit.content)
+
+        try #require(plot.commitWorkspaceDraft())
+        let copiedAfterCommit = try workspace.copySelectedCommittedFormula()
+        let afterCommit = try #require(copiedAfterCommit)
+        #expect(afterCommit.content == currentDraft.content)
+        #expect(beforeCommit.content == original.content)
+
+        workspace.add(.parametric)
+        #expect(try workspace.copySelectedCommittedFormula() == nil)
+        workspace.add(.polar)
+        #expect(try workspace.copySelectedCommittedFormula() == nil)
+        await workspace.cancelSamplingForHostDeparture()
+    }
+
     @Test func fileReplacementRequiresFormulaDraftToBeResolved() async throws {
         let workspace = try PlaneWorkspaceModel()
         let plot = workspace.selectedPlot

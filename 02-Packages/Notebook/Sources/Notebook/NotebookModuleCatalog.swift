@@ -150,8 +150,8 @@ public struct NotebookModulePageReleaseOutcome: Hashable, Sendable {
     }
 }
 
-/// One ordered release outcome per page instance. A delegated call does not assert that an external
-/// platform resource was physically freed.
+/// Ordered outcomes for the instances requested for release. A whole-page release includes
+/// every instance. A delegated call does not prove an external resource was physically freed.
 public struct NotebookModulePageReleaseReport: Hashable, Sendable {
     public let pageID: NotebookPageID
     public let outcomes: [NotebookModulePageReleaseOutcome]
@@ -170,16 +170,29 @@ public enum NotebookModulePageTransitionRetention: String, Hashable, Codable, Se
     case releasePreviousAfterLoadAttempt
 }
 
+/// Selects whether a cancelled transition still owns any destination sessions it opened.
+public enum NotebookModulePageCancellationPolicy: Hashable, Sendable {
+    /// Keep the earlier successful loads. This is the default for a potentially warm target.
+    case keepTargetSessions
+    /// Only for an initially unloaded target page with exclusive ownership for this attempt.
+    /// Release only instances that reported success before cancellation.
+    case releaseLoadedTargetIfCancelled
+}
+
 public struct NotebookModulePageTransitionReport: Hashable, Sendable {
     public let targetPageLoad: NotebookModulePageLoadReport
     public let previousPageRelease: NotebookModulePageReleaseReport?
+    /// Only present for requested rollback on a cancelled transition to a distinct page.
+    public let cancelledTargetCleanup: NotebookModulePageReleaseReport?
 
     public init(
         targetPageLoad: NotebookModulePageLoadReport,
-        previousPageRelease: NotebookModulePageReleaseReport?
+        previousPageRelease: NotebookModulePageReleaseReport?,
+        cancelledTargetCleanup: NotebookModulePageReleaseReport? = nil
     ) {
         self.targetPageLoad = targetPageLoad
         self.previousPageRelease = previousPageRelease
+        self.cancelledTargetCleanup = cancelledTargetCleanup
     }
 }
 
@@ -444,7 +457,9 @@ public struct NotebookModuleCatalog: Sendable {
         )
         guard Task.isCancelled else { return result }
         if adapter.descriptor.capabilities.contains(.onDemandRelease) {
-            await adapter.release(instanceID: instance.id)
+            // Cleanup is a separate operation; an adapter may itself honor task cancellation.
+            let cleanup = Task { await adapter.release(instanceID: instance.id) }
+            await cleanup.value
         }
         return .cancelled
     }
@@ -486,6 +501,12 @@ public struct NotebookModuleCatalog: Sendable {
         in workspace: NotebookWorkspace
     ) async throws -> NotebookModulePageReleaseReport {
         let instances = try moduleInstances(onPage: pageID, in: workspace)
+        return await releaseModuleInstances(instances, onPage: pageID)
+    }
+
+    private func releaseModuleInstances(
+        _ instances: [NotebookModuleInstance], onPage pageID: NotebookPageID
+    ) async -> NotebookModulePageReleaseReport {
         var outcomes: [NotebookModulePageReleaseOutcome] = []
         outcomes.reserveCapacity(instances.count)
 
@@ -514,12 +535,14 @@ public struct NotebookModuleCatalog: Sendable {
     /// policy to a distinct previous page. Cancellation at any point in destination restoration
     /// preserves the previous page's loaded sessions. Non-cancellation failures remain in the
     /// target load report; `.releasePreviousAfterLoadAttempt` still releases the previous page
-    /// after those outcomes are reported.
+    /// after those outcomes are reported. An exclusive, cold destination may opt in to
+    /// rolling back successful target loads; same-page refreshes never roll back that page.
     public func transitionPage(
         from previousPageID: NotebookPageID?,
         to targetPageID: NotebookPageID,
         in workspace: NotebookWorkspace,
         retention: NotebookModulePageTransitionRetention,
+        targetCancellation: NotebookModulePageCancellationPolicy = .keepTargetSessions,
         resolving resolver: NotebookModuleReferenceResolver
     ) async throws -> NotebookModulePageTransitionReport {
         try workspace.validating()
@@ -539,10 +562,24 @@ public struct NotebookModuleCatalog: Sendable {
         let restorationWasCancelled = Task.isCancelled || targetLoad.outcomes.contains {
             $0.result == .cancelled
         }
+        if restorationWasCancelled {
+            var rollback: NotebookModulePageReleaseReport?
+            if targetCancellation == .releaseLoadedTargetIfCancelled, previousPageID != targetPageID {
+                let loaded = Set(targetLoad.outcomes.lazy.filter { $0.result == .loaded }.map(\.instanceID))
+                let instances = try moduleInstances(onPage: targetPageID, in: workspace)
+                    .filter { loaded.contains($0.id) }
+                // Finish releasing successful loads even when the caller's task is cancelled.
+                // Catalog.load already handles the adapter that finished late and returned cancelled.
+                let cleanup = Task { await releaseModuleInstances(instances, onPage: targetPageID) }
+                rollback = await cleanup.value
+            }
+            return NotebookModulePageTransitionReport(
+                targetPageLoad: targetLoad, previousPageRelease: nil, cancelledTargetCleanup: rollback
+            )
+        }
         guard retention == .releasePreviousAfterLoadAttempt,
               let previousPageID,
-              previousPageID != targetPageID,
-              !restorationWasCancelled else {
+              previousPageID != targetPageID else {
             return NotebookModulePageTransitionReport(
                 targetPageLoad: targetLoad,
                 previousPageRelease: nil
