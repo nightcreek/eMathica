@@ -1,6 +1,6 @@
 import Foundation
 
-/// Shared geometry: the launch animation and panel use the same center-to-center vector.
+/// Geometry for the expanding panel and centered toolbar press feedback.
 package enum WorkspaceToolbarMotion {
     package static func panelDisplacement(
         trigger: CGSize, panel: CGSize, gap: CGFloat, alignment: WorkspaceToolbarPanelAlignment
@@ -12,8 +12,9 @@ package enum WorkspaceToolbarMotion {
                       height: (height + trigger.height) / 2 + gap)
     }
 
-    package static func flightOffset(toward target: CGSize, fraction: CGFloat) -> CGSize {
-        let fraction = min(0.5, max(0, fraction))
-        return CGSize(width: target.width * fraction, height: target.height * fraction)
+    /// The lens swells outwards while the glyph stays crisp and settles inward.
+    package static func pressScale(active: Bool, reduceMotion: Bool) -> (lens: CGSize, glyph: CGFloat) {
+        guard active, !reduceMotion else { return (CGSize(width: 1, height: 1), 1) }
+        return (CGSize(width: 1.12, height: 1.17), 0.94)
     }
 }

@@ -128,21 +128,20 @@ public struct WorkspaceTopToolbar<PanelContent: View>: View {
             }
         }
         .onAppear {
-            syncPanelStates(expansionMap: expansionMap, playsTriggerFlight: false)
+            syncPanelStates(expansionMap: expansionMap)
         }
         .onChange(of: expansionMap) { newExpansionMap in
             syncPanelStates(expansionMap: newExpansionMap)
         }
     }
 
-    private func syncPanelStates(expansionMap: [String: Bool], playsTriggerFlight: Bool = true) {
+    private func syncPanelStates(expansionMap: [String: Bool]) {
         for (id, isExpanded) in expansionMap {
             let current = panelStates[id] ?? MorphPanelRuntimeState()
             if isExpanded && !current.targetExpanded {
                 var next = current
                 next.targetExpanded = true
                 next.generation += 1
-                if playsTriggerFlight && !reduceMotion { next.flightSequence += 1 }
                 let expectedGeneration = next.generation
                 let wasMounted = next.isMounted
                 next.isMounted = true
@@ -267,17 +266,12 @@ public struct WorkspaceTopToolbar<PanelContent: View>: View {
                 isActive: isActive,
                 isEnabled: isEnabled
             )
-            .background {
-                triggerGlassSurface(shape: shape, isPillHighlighted: isPillHighlighted)
-                    .allowsHitTesting(false)
-            }
         }
         .buttonStyle(ToolbarPressStyle(
             shape: shape,
-            alignment: panelAlignment,
-            panelSize: panelStates[id]?.measuredSize ?? MorphPanelRuntimeState().measuredSize,
-            panelGap: panelGap,
-            flightSequence: panelStates[id]?.flightSequence ?? 0
+            tint: isPillHighlighted ? Color.accentColor : nil,
+            outlineColor: isPillHighlighted ? Color.accentColor : toolOutlineColor,
+            outlineOpacity: isPillHighlighted ? 0.30 : toolOutlineOpacity
         ))
         .disabled(!isEnabled)
         .help(label)
@@ -286,65 +280,6 @@ public struct WorkspaceTopToolbar<PanelContent: View>: View {
         .anchorPreference(key: ToolbarTriggerAnchorKey.self, value: .bounds) { anchor in
             panelAlignment != nil ? [id: anchor] : [:]
         }
-    }
-
-    @ViewBuilder
-    private func triggerGlassSurface(
-        shape: GlassControlShape,
-        isPillHighlighted: Bool
-    ) -> some View {
-        let outlineColor = isPillHighlighted ? Color.accentColor : toolOutlineColor
-        let outlineOpacity = isPillHighlighted ? 0.30 : toolOutlineOpacity
-
-        #if os(macOS)
-        if #available(macOS 26.0, *) {
-            // Do not apply `.interactive()` here so macOS 26 never leaves a lingering
-            // pressed/focus blur state on toolbar buttons after click/dismiss.
-            shape.fill(.clear)
-                .glassEffect(
-                    Glass.regular.tint(isPillHighlighted ? Color.accentColor.opacity(0.22) : nil),
-                    in: shape
-                )
-                .overlay {
-                    shape.stroke(outlineColor.opacity(outlineOpacity), lineWidth: 1)
-                        .allowsHitTesting(false)
-                }
-        } else {
-            shape.fill(.ultraThinMaterial)
-                .overlay {
-                    if isPillHighlighted {
-                        shape.fill(Color.accentColor.opacity(0.18))
-                    }
-                }
-                .overlay {
-                    shape.stroke(outlineColor.opacity(outlineOpacity), lineWidth: 1)
-                        .allowsHitTesting(false)
-                }
-        }
-        #else
-        if #available(iOS 26.0, *) {
-            shape.fill(.clear)
-                .glassEffect(
-                    Glass.regular.tint(isPillHighlighted ? Color.accentColor.opacity(0.22) : nil),
-                    in: shape
-                )
-                .overlay {
-                    shape.stroke(outlineColor.opacity(outlineOpacity), lineWidth: 1)
-                        .allowsHitTesting(false)
-                }
-        } else {
-            shape.fill(.ultraThinMaterial)
-                .overlay {
-                    if isPillHighlighted {
-                        shape.fill(Color.accentColor.opacity(0.18))
-                    }
-                }
-                .overlay {
-                    shape.stroke(outlineColor.opacity(outlineOpacity), lineWidth: 1)
-                        .allowsHitTesting(false)
-                }
-        }
-        #endif
     }
 
     @ViewBuilder
@@ -520,58 +455,68 @@ public struct WorkspaceTopToolbar<PanelContent: View>: View {
     }
 }
 
-/// Only the painted face moves; the button's layout, hit area and panel anchor stay put.
+/// The lens and label scale about the same fixed center; the native hit shape never moves.
 private struct ToolbarPressStyle: ButtonStyle {
     let shape: GlassControlShape
-    let alignment: WorkspaceToolbarPanelAlignment?
-    let panelSize: CGSize
-    let panelGap: CGFloat
-    let flightSequence: Int
+    let tint: Color?
+    let outlineColor: Color
+    let outlineOpacity: Double
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
-        let pressed = configuration.isPressed && isEnabled && !reduceMotion
-        let panelSize = self.panelSize
-        let panelGap = self.panelGap
+        let pressed = configuration.isPressed && isEnabled
+        let scales = WorkspaceToolbarMotion.pressScale(active: pressed, reduceMotion: reduceMotion)
         return ZStack {
-            let face = configuration.label
-                .scaleEffect(pressed ? 0.95 : 1)
-                .animation(.easeOut(duration: pressed ? 0.08 : 0.14), value: pressed)
-            if #available(macOS 14.0, iOS 17.0, *),
-               let alignment, isEnabled, !reduceMotion {
-                face.keyframeAnimator(initialValue: ToolbarTriggerFlight(), trigger: flightSequence) { face, pose in
-                    face.visualEffect { content, geometry in
-                        let destination = WorkspaceToolbarMotion.panelDisplacement(
-                            trigger: geometry.size, panel: panelSize, gap: panelGap, alignment: alignment
+            configuration.label
+                .scaleEffect(scales.glyph, anchor: .center)
+                .background {
+                    GeometryReader { geometry in
+                        let size = geometry.size
+                        ToolbarTriggerLens(
+                            shape: shape, tint: tint, outlineColor: outlineColor,
+                            outlineOpacity: outlineOpacity
                         )
-                        let offset = WorkspaceToolbarMotion.flightOffset(toward: destination, fraction: pose.travel)
-                        return content.scaleEffect(min(1, max(0.87, pose.scale)))
-                            .offset(x: offset.width, y: offset.height)
+                        // Resize the actual material around the center without changing layout.
+                        .frame(width: size.width * scales.lens.width,
+                               height: size.height * scales.lens.height)
+                        .position(x: size.width / 2, y: size.height / 2)
                     }
-                } keyframes: { _ in
-                    KeyframeTrack(\.scale) {
-                        CubicKeyframe(0.93, duration: 0.04)
-                        CubicKeyframe(0.87, duration: 0.10, endVelocity: 0)
-                        CubicKeyframe(1, duration: 0.18, startVelocity: 0, endVelocity: 0)
-                    }
-                    KeyframeTrack(\.travel) {
-                        CubicKeyframe(0, duration: 0.04, endVelocity: 0)
-                        CubicKeyframe(0.5, duration: 0.10, startVelocity: 0, endVelocity: 0)
-                        CubicKeyframe(0, duration: 0.18, startVelocity: 0, endVelocity: 0)
-                    }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
                 }
-            } else {
-                face
-            }
         }
         .contentShape(shape)
+        .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.78), value: pressed)
+        .zIndex(pressed ? 1 : 0)
     }
 }
 
-private struct ToolbarTriggerFlight: Sendable {
-    var scale: CGFloat = 1
-    var travel: CGFloat = 0
+private struct ToolbarTriggerLens: View {
+    let shape: GlassControlShape
+    let tint: Color?
+    let outlineColor: Color
+    let outlineOpacity: Double
+
+    var body: some View {
+        glass
+            .overlay {
+                shape.stroke(outlineColor.opacity(outlineOpacity), lineWidth: 1)
+            }
+    }
+
+    @ViewBuilder
+    private var glass: some View {
+        if #available(macOS 26.0, iOS 26.0, *) {
+            // Keep AppKit's native press tracking on Button rather than adding
+            // a second interactive glass state that can linger after dismissal.
+            shape.fill(.clear)
+                .glassEffect(Glass.regular.tint(tint?.opacity(0.22)), in: shape)
+        } else {
+            shape.fill(.ultraThinMaterial)
+                .overlay { if let tint { shape.fill(tint.opacity(0.18)) } }
+        }
+    }
 }
 
 private struct ExpandableDescriptor: Identifiable {
@@ -597,7 +542,6 @@ private struct MorphPanelRuntimeState: Sendable {
     var targetExpanded = false
     var progress: CGFloat = 0
     var generation = 0
-    var flightSequence = 0
 }
 
 private struct MorphGeometry {
