@@ -272,6 +272,29 @@ struct LayoutPlanTests {
         })
     }
 
+    @Test func piecewiseRowsShareLeadingEdgeRegardlessOfExpressionWidth() throws {
+        let template = try FormulaTemplate(kind: .piecewise(caseCount: 3), branches: [
+            .init(.caseValue(0), content: [.symbol("x")]),
+            .init(.caseCondition(0), content: [.symbol("x"), .operation("<"), .number("1")]),
+            .init(.caseValue(1), content: [.superscript(base: [.symbol("x")], script: [.number("2")])]),
+            .init(.caseCondition(1), content: [.number("1"), .operation("<"), .symbol("x"), .operation("<"), .number("2")]),
+            .init(.caseValue(2), content: [.symbol("x"), .operation("+"), .number("123456")]),
+            .init(.caseCondition(2), content: [.symbol("x"), .operation(">"), .number("2")]),
+        ])
+        let formula = try Formula(content: [.template(template)])
+        let plan = try FormulaLayoutEngine.makePlan(for: formula, metrics: metrics, request: request)
+        let leadingEdges = try (0..<3).map { row in
+            let address = FormulaAddress(path: [.item(0), .templateBranch(.caseValue(row))],
+                                         location: .sequenceGap(0))
+            return try #require(plan.caretStops.first { $0.position.address == address }).caretBounds.midX
+        }
+        #expect(leadingEdges.allSatisfy { abs($0 - leadingEdges[0]) < 0.001 })
+        let commas = plan.fragments.filter { $0.shapedRun?.text == "," }
+        #expect(commas.count == 3)
+        #expect(Set(commas.map { $0.glyphOrigin.x }).count == 1)
+        #expect(plan.caretStops.map(\.position) == formula.logicalPositions())
+    }
+
     @Test func mathematicalTemplateCompositionsUseTwoDimensionalBranchGeometry() throws {
         func plan(_ kind: FormulaTemplateKind) throws -> (Formula, LayoutPlan) {
             let formula = try Formula(content: [.template(try FormulaTemplate(kind: kind))])

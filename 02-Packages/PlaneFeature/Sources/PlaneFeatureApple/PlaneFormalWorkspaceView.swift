@@ -1307,6 +1307,7 @@ public struct PlaneFormalWorkspaceView: View {
     @State private var showsKeyboard = true
     @State private var showsInspector = false
     @State private var showsGeometryWorkspace = false
+    @State private var geometryToolDestination: PlaneGeometryToolDestination = .workspace
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.calculatorUsesExternalKeyboard) private var usesExternalKeyboard
@@ -1510,7 +1511,7 @@ public struct PlaneFormalWorkspaceView: View {
                 onSave: saveWorkspace,
                 onOpen: openWorkspace,
                 onRestoreOpened: restoreOpenedWorkspace,
-                onOpenGeometry: { showsGeometryWorkspace = true }
+                onOpenGeometry: showGeometry
             )
         } objectsContent: {
             expressionPanelContent
@@ -1528,6 +1529,10 @@ public struct PlaneFormalWorkspaceView: View {
                         withAnimation(keyboardAnimation) {
                             showsKeyboard.toggle()
                         }
+                    },
+                    commitCircle: usesExternalKeyboard ? nil : { command in
+                        _ = try PlaneGeometryWorkspaceView.commitCircleCommand(command, in: &geometryArchiveSession)
+                        showGeometry(.workspace)
                     },
                     onActivity: onActivity,
                     keyboardHandedness: workspace.keyboardHandedness
@@ -1561,6 +1566,7 @@ public struct PlaneFormalWorkspaceView: View {
                     let panelHeight = min(geometry.size.height - 24, 900)
                     PlaneGeometryWorkspaceView(
                         session: $geometryArchiveSession,
+                        destination: geometryToolDestination,
                         onClose: { showsGeometryWorkspace = false }
                     )
                     .frame(width: panelWidth, height: panelHeight)
@@ -1579,6 +1585,11 @@ public struct PlaneFormalWorkspaceView: View {
                 .zIndex(20)
             }
         }
+    }
+
+    private func showGeometry(_ destination: PlaneGeometryToolDestination) {
+        geometryToolDestination = destination
+        showsGeometryWorkspace = true
     }
 
     private func saveWorkspace() {
@@ -2144,15 +2155,10 @@ public struct PlaneFormalWorkspaceView: View {
                             showsCommittedFormulaPreview = true
                             workspace.select(row.id)
                         } label: {
-                            Group {
-                                if let layout = row.plot.committedWorkspaceDisplayLayout() {
-                                    PlaneParametricEquationDisplay(layout: layout, suffix: row.plot.committedParametricRangeSuffix)
-                                } else {
-                                    Color.clear
-                                }
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 46, maxHeight: 54, alignment: .leading)
-                            .contentShape(Rectangle())
+                            PlaneObjectFormulaDisplay(layout: row.plot.committedWorkspaceDisplayLayout(),
+                                                      suffix: row.plot.committedParametricRangeSuffix)
+                                .frame(minHeight: 46, alignment: .leading)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("编辑\(indexedObject)的参数方程")
@@ -2176,12 +2182,8 @@ public struct PlaneFormalWorkspaceView: View {
                                 showsCommittedFormulaPreview = true
                                 workspace.select(row.id, component: component)
                             } label: {
-                                PlaneCommittedFormula(
-                                    layout: row.plot.committedLayout(for: component),
-                                    maxScale: 0.82
-                                )
-                                .frame(maxWidth: .infinity, minHeight: 28, maxHeight: 30, alignment: .leading)
-                                .contentShape(Rectangle())
+                                PlaneObjectFormulaDisplay(layout: row.plot.committedLayout(for: component))
+                                    .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("编辑\(indexedObject)的 \(component.label)")
@@ -2605,11 +2607,9 @@ private struct PlaneObjectNameView: View {
     var body: some View {
         Group {
             if let formulaLayout {
-                let bounds = formulaLayout.plan.bounds
-                let scale: CGFloat = 0.78
-                let w = max(18, min(68, bounds.size.width * scale + 4))
-                PlaneCommittedFormula(layout: formulaLayout, maxScale: scale)
-                    .frame(width: w, height: 24, alignment: .leading)
+                let size = PlaneObjectFormulaSizing.inkSize(for: formulaLayout.plan.bounds.size)
+                PlaneObjectFormulaDisplay(layout: formulaLayout)
+                    .frame(width: max(18, min(68, size.width)), alignment: .leading)
             } else {
                 Text(fallbackLabel)
                     .font(.callout)
@@ -2714,6 +2714,62 @@ private enum PlaneFormulaLayoutHelper {
                 || ($0.value >= 97 && $0.value <= 122)
                 || ($0.value >= 48 && $0.value <= 57)
         }
+    }
+}
+
+/// Render object formulas at a legible fixed normal size (19 pt × 0.82),
+/// not at a size derived from the row width or the number of cases.
+enum PlaneObjectFormulaSizing {
+    static let scale: CGFloat = 0.82
+
+    static func inkSize(for bounds: LayoutSize) -> CGSize {
+        CGSize(width: max(2, ceil(bounds.width * scale) + 2),
+               height: max(28, ceil(bounds.height * scale) + 4))
+    }
+}
+
+private struct PlaneObjectFormulaDisplay: View {
+    let layout: CoreTextFormulaLayout?
+    var suffix: String? = nil
+
+    var body: some View {
+        Group {
+            if let layout {
+                let size = PlaneObjectFormulaSizing.inkSize(for: layout.plan.bounds.size)
+                if #available(macOS 13, *) {
+                    ViewThatFits(in: .horizontal) {
+                        ink(layout, size: size)
+                        scrollingInk(layout, size: size)
+                    }
+                } else {
+                    scrollingInk(layout, size: size)
+                }
+            } else {
+                Color.clear.frame(height: 28)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func scrollingInk(_ layout: CoreTextFormulaLayout, size: CGSize) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            ink(layout, size: size)
+        }
+        .frame(height: size.height)
+    }
+
+    private func ink(_ layout: CoreTextFormulaLayout, size: CGSize) -> some View {
+        HStack(spacing: 2) {
+            PlaneCommittedFormula(layout: layout, maxScale: PlaneObjectFormulaSizing.scale)
+                .frame(width: size.width, height: size.height)
+            if let suffix {
+                Text(suffix)
+                    .font(.system(size: 13, design: .serif))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .fixedSize(horizontal: true, vertical: true)
     }
 }
 

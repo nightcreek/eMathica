@@ -1,5 +1,7 @@
 #if canImport(SwiftUI) && canImport(AppKit)
 @testable import PlaneFeatureApple
+import AppKit
+import Formula
 import Geometry
 import MathSemantics
 import PlaneFeature
@@ -7,6 +9,77 @@ import Testing
 
 @MainActor
 struct PlaneGeometryCircleCommandTests {
+    @Test func physicalEnterCommitsTheCurrentCircleWithoutWaitingForPreview() throws {
+        let workspace = try PlaneWorkspaceModel()
+        workspace.add(.explicit)
+        let plot = workspace.selectedPlot
+        plot.beginWorkspaceDraft()
+        var session = try PlaneGeometryWorkspaceView.makeEmptySession()
+        let before = session.current.revision
+        let commit: (PlaneGeometryCircleCommand) throws -> Void = {
+            _ = try PlaneGeometryWorkspaceView.commitCircleCommand($0, in: &session)
+        }
+        for character in "circle((0,0),(3,4))" {
+            let event = try Self.key(String(character))
+            #expect(plot.handleWorkspaceFormulaKey(event, commitCircle: commit))
+        }
+        #expect(session.current.revision == before)
+        #expect(plot.handleWorkspaceFormulaKey(try Self.key("\r", code: 36), commitCircle: commit))
+        #expect(session.current.revision.rawValue == before.rawValue + 1)
+        #expect(session.current.content.geometry.points.count == 2)
+        let circle = try #require(session.current.content.geometry.circles.first)
+        #expect(try session.current.content.geometry.evaluateCircle(circle.id).state
+                == .regularCircle(radius: .number(try ExactNumber(numerator: 5))))
+        #expect(!plot.isEditingWorkspaceFormula)
+        #expect(plot.handleWorkspaceFormulaKey(try Self.key("\r", code: 76), commitCircle: commit))
+        #expect(session.current.revision.rawValue == before.rawValue + 1)
+    }
+
+    @Test func unrelatedAndMalformedDraftsDoNotInvokeTheCircleCommit() throws {
+        let workspace = try PlaneWorkspaceModel()
+        workspace.add(.explicit)
+        let plot = workspace.selectedPlot
+        plot.beginWorkspaceDraft()
+        var commits = 0
+        let commit: (PlaneGeometryCircleCommand) throws -> Void = { _ in commits += 1 }
+        #expect(!plot.handleWorkspaceFormulaKey(try Self.key(","), commitCircle: commit))
+        for character in "circle((0,0),(3,))" {
+            _ = plot.handleWorkspaceFormulaKey(try Self.key(String(character)), commitCircle: commit)
+        }
+        #expect(!plot.confirmWorkspaceInput(commitCircle: commit))
+        #expect(commits == 0)
+        #expect(plot.isEditingWorkspaceFormula)
+        plot.cancelWorkspaceDraft()
+        #expect(!plot.isEditingWorkspaceFormula)
+        let ordinary = try Formula(content: [.symbol("x"), .typedOperation(.lessThan), .number("1")])
+        #expect(!PlaneGeometryCircleCommand.hasFormulaPrefix(ordinary))
+        let function = try Formula(content: [.symbol("circle"),
+            .group(delimiter: .parentheses, content: [.symbol("x")])])
+        #expect(!PlaneGeometryCircleCommand.hasFormulaPrefix(function))
+    }
+
+    @Test func ordinarySingleParenthesisInputPreservesFormulaEditorNotation() throws {
+        let normal = try PlaneWorkspaceModel()
+        let bridged = try PlaneWorkspaceModel()
+        normal.add(.explicit)
+        bridged.add(.explicit)
+        for char in "circle(x)" {
+            let key = try Self.key(String(char))
+            _ = normal.selectedPlot.handleWorkspaceFormulaKey(key)
+            _ = bridged.selectedPlot.handleWorkspaceFormulaKey(key, commitCircle: { _ in
+                Issue.record("Ordinary notation must not create geometry")
+            })
+        }
+        #expect(normal.selectedPlot.host.currentEditingFormula.content
+                == bridged.selectedPlot.host.currentEditingFormula.content)
+    }
+
+    private static func key(_ text: String, code: UInt16 = 0) throws -> NSEvent {
+        try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                                     timestamp: 0, windowNumber: 0, context: nil, characters: text,
+                                     charactersIgnoringModifiers: text, isARepeat: false, keyCode: code))
+    }
+
     @Test func commitsExactCenterThroughCircleAndArchivesBothDisplayIdentities() throws {
         var session = try PlaneGeometryWorkspaceView.makeEmptySession()
         let before = session.current.revision
@@ -103,3 +176,16 @@ struct PlaneGeometryCircleCommandTests {
     }
 }
 #endif
+
+
+@Test @MainActor func geometryToolbarOffersDistinctCircleAndObjectRoutes() {
+    var opened: [PlaneGeometryToolDestination] = []
+    let menu = PlaneGeometryToolDestination.toolbarMenu { opened.append($0) }
+    #expect(menu.id == "plane-geometry-tools")
+    #expect(menu.glyph == .text("几何"))
+    #expect(menu.items.map(\.id) == ["plane-geometry-circle", "plane-geometry-point"])
+    #expect(menu.items.map(\.isEnabled) == [true, true])
+    #expect(opened.isEmpty)
+    for item in menu.items { item.action() }
+    #expect(opened == [.newCircle, .workspace])
+}

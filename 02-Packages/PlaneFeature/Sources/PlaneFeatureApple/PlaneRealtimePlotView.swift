@@ -2566,10 +2566,39 @@ public final class PlaneRealtimePlotModel: ObservableObject {
         installFrame(status: graphStatus)
     }
 
-    func handleWorkspaceFormulaKey(_ event:NSEvent) -> Bool {
+    /// Only explicit keyboard/button confirmation receives a geometry callback.
+    /// Draft departure and normal commits intentionally cannot perform geometry writes.
+    @discardableResult
+    func confirmWorkspaceInput(commitCircle: ((PlaneGeometryCircleCommand) throws -> Void)? = nil) -> Bool {
+        if commitCircle != nil, isEditingWorkspaceFormula, curveAuthoringMode == .explicit,
+           let formula = host.projectedDraftFormula(),
+           PlaneGeometryCircleCommand.awaitsSecondOpen(formula, caret: host.selection.caretPosition) {
+            send(.backspace)
+            receiveKeyboardIntent(.insertGroup(.parentheses))
+        }
+        if let commitCircle, isEditingWorkspaceFormula, curveAuthoringMode == .explicit,
+           let formula = host.projectedDraftFormula(), PlaneGeometryCircleCommand.hasFormulaPrefix(formula) {
+            do {
+                let command = try PlaneGeometryCircleCommand(formula: formula)
+                try commitCircle(command)
+                cancelWorkspaceDraft()
+                authoringStatus = "已新增圆 C"
+                return true
+            } catch {
+                authoringStatus = "未创建圆。请输入圆((0,0),(3,4))，坐标使用整数或分数。"
+                keyboardFeedback = authoringStatus
+                return false
+            }
+        }
+        return commitWorkspaceDraft(queueIfSampling: true)
+    }
+
+    func handleWorkspaceFormulaKey(
+        _ event: NSEvent, commitCircle: ((PlaneGeometryCircleCommand) throws -> Void)? = nil
+    ) -> Bool {
         let before=keyboardSnapshot(),prior=keyboardOrigin
         keyboardOrigin="physical"
-        let handled=routeWorkspaceFormulaKey(event)
+        let handled=routeWorkspaceFormulaKey(event, commitCircle: commitCircle)
         keyboardOrigin=prior
         if handled,let before,let after=keyboardSnapshot() {
             let flags=event.modifierFlags
@@ -2586,7 +2615,9 @@ public final class PlaneRealtimePlotModel: ObservableObject {
         return handled
     }
 
-    private func routeWorkspaceFormulaKey(_ event: NSEvent) -> Bool {
+    private func routeWorkspaceFormulaKey(
+        _ event: NSEvent, commitCircle: ((PlaneGeometryCircleCommand) throws -> Void)?
+    ) -> Bool {
         let modifiers = event.modifierFlags
         if modifiers.contains(.command) {
             switch event.charactersIgnoringModifiers?.lowercased() {
@@ -2602,7 +2633,7 @@ public final class PlaneRealtimePlotModel: ObservableObject {
         }
         guard !modifiers.contains(.control) else { return false }
         switch event.keyCode {
-        case 36, 76: _ = commitWorkspaceDraft(queueIfSampling: true); return true
+        case 36, 76: _ = confirmWorkspaceInput(commitCircle: commitCircle); return true
         case 53: cancelWorkspaceDraft(); return true
         case 51: receiveKeyboardIntent(.deleteBackward); return true
         case 117:
@@ -2618,6 +2649,22 @@ public final class PlaneRealtimePlotModel: ObservableObject {
             : usesPhysicalKeyFallback(for: event, translated: inputCharacters)
                 ? physicalKeyCharacter(for: event.keyCode, shift: modifiers.contains(.shift)) : nil
         guard let character else { return false }
+        // The geometry command is a literal command, not a math group that wraps
+        // the previous atom. Admit punctuation only in this opt-in, named route.
+        if commitCircle != nil, isEditingWorkspaceFormula, curveAuthoringMode == .explicit,
+           let formula = host.projectedDraftFormula() {
+            if character != "(", PlaneGeometryCircleCommand.awaitsSecondOpen(formula, caret: host.selection.caretPosition) {
+                // A single parenthesis followed by ordinary input belongs to the
+                // existing Formula editor, including its previous-atom behavior.
+                send(.backspace)
+                receiveKeyboardIntent(.insertGroup(.parentheses))
+            } else if "(),，/".contains(character),
+                      PlaneGeometryCircleCommand.hasFormulaPrefix(formula, starting: character == "(") {
+                send(.explicitVirtualKey(.insertOperation(character == "，" ? "," : String(character))))
+                return true
+            }
+        }
+
         switch character {
         case "+": receiveKeyboardIntent(.insertOperator(.add))
         case "-", "−": receiveKeyboardIntent(.insertOperator(.subtract))

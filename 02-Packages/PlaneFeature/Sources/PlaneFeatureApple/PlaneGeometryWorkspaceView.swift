@@ -2,6 +2,7 @@
 import CanvasApple
 import CanvasCore
 import DocumentModel
+import Formula
 import Foundation
 import Geometry
 import MathSemantics
@@ -37,6 +38,66 @@ struct PlaneGeometryCircleCommand {
         }
         center = .exact(FreePointDefinition(x: try coordinate(1), y: try coordinate(2)))
         through = .exact(FreePointDefinition(x: try coordinate(3), y: try coordinate(4)))
+    }
+
+    /// A deliberately narrow projection. Only an explicit command name and exact
+    /// coordinate notation may reach the existing Plane geometry parser.
+    static func hasFormulaPrefix(_ formula: Formula, starting: Bool = false) -> Bool {
+        var name = ""
+        var cursor = formula.content.startIndex
+        while cursor < formula.content.endIndex, case .symbol(let text) = formula.content[cursor] {
+            guard text.utf8.count <= 6 - name.utf8.count else { return false }
+            name += text
+            cursor += 1
+        }
+        guard name == "圆" || name.lowercased() == "circle" else { return false }
+        let suffix = formula.content.dropFirst(cursor)
+        if starting, suffix.isEmpty { return true }
+        guard suffix.first == .operation("(") else { return false }
+        if starting, suffix.count == 1 { return true }
+        return suffix.dropFirst().first == .operation("(")
+    }
+
+    static func awaitsSecondOpen(_ formula: Formula, caret: FormulaPosition?) -> Bool {
+        guard formula.content.last == .operation("("),
+              hasFormulaPrefix(formula, starting: true), !hasFormulaPrefix(formula),
+              let caret, caret.address.path.isEmpty else { return false }
+        return caret.address.location == .sequenceGap(formula.content.count)
+    }
+
+    init(formula: Formula) throws {
+        guard Self.hasFormulaPrefix(formula) else { throw PlaneGeometryCoordinateInputError.invalidFormat }
+        var text = ""
+        var visited = 0
+        func append(_ nodes: [FormulaNode], depth: Int) throws {
+            guard depth <= 5 else { throw PlaneGeometryCoordinateInputError.invalidFormat }
+            for node in nodes {
+                visited += 1
+                guard visited <= 256 else { throw PlaneGeometryCoordinateInputError.invalidFormat }
+                switch node {
+                case .symbol(let value), .number(let value):
+                    guard value.utf8.count <= 256 - text.utf8.count else {
+                        throw PlaneGeometryCoordinateInputError.invalidFormat
+                    }
+                    text += value
+                case .operation(let op) where ["(", ")", ",", "/"].contains(op): text += op
+                case .typedOperation(.add): text += "+"
+                case .typedOperation(.subtract): text += "-"
+                case .group(delimiter: .parentheses, content: let content):
+                    text += "("
+                    try append(content, depth: depth + 1)
+                    text += ")"
+                case .fraction(let numerator, let denominator):
+                    try append(numerator, depth: depth + 1)
+                    text += "/"
+                    try append(denominator, depth: depth + 1)
+                default: throw PlaneGeometryCoordinateInputError.invalidFormat
+                }
+                guard text.utf8.count <= 256 else { throw PlaneGeometryCoordinateInputError.invalidFormat }
+            }
+        }
+        try append(formula.content, depth: 0)
+        try self.init(text)
     }
 
     static func parseExactCoordinate(_ text: String) throws -> ExactNumber {
@@ -110,6 +171,7 @@ struct PlaneGeometryWorkspaceView: View {
     @Environment(\.dismiss) private var dismiss
     @Binding private var session: PlaneGeometryDocumentArchiveSession
     private let onClose: (() -> Void)?
+    private let destination: PlaneGeometryToolDestination
     @State private var centerX = "0"
     @State private var centerY = "0"
     @State private var throughX = "3"
@@ -135,12 +197,17 @@ struct PlaneGeometryWorkspaceView: View {
     @State private var circleCommandText = ""
     @State private var halfPlaneCut: PlaneGeometryHalfPlaneCommand?
     @FocusState private var circleCommandFocused: Bool
+    @FocusState private var coordinateFocus: CoordinateField?
+
+    private enum CoordinateField: Hashable { case centerX, centerY, throughX, throughY }
 
     init(
         session: Binding<PlaneGeometryDocumentArchiveSession>,
+        destination: PlaneGeometryToolDestination = .workspace,
         onClose: (() -> Void)? = nil
     ) {
         self._session = session
+        self.destination = destination
         self.onClose = onClose
     }
 
@@ -184,7 +251,7 @@ struct PlaneGeometryWorkspaceView: View {
                     .disabled(!session.canUndo)
                 Button("重做") { redo() }
                     .disabled(!session.canRedo)
-                if circleCommandFocused {
+                if circleCommandFocused || coordinateFocus != nil {
                     Button("完成") { closeWorkspace() }
                 } else {
                     Button("完成") { closeWorkspace() }
@@ -202,7 +269,7 @@ struct PlaneGeometryWorkspaceView: View {
                 }
                 .labelsHidden()
                 .frame(width: 150)
-                Button("新增 A、B、C") { createConstruction() }
+                Button("创建圆") { createConstruction() }
                     .accessibilityIdentifier("plane-geometry-add-construction")
                 Menu("圆操作") {
                     Button("删除构造及未共享点", role: .destructive) {
@@ -278,12 +345,16 @@ struct PlaneGeometryWorkspaceView: View {
                     .pickerStyle(.segmented)
                     .frame(width: 110)
                     coordinateField("Aₓ", text: $centerX)
+                            .focused($coordinateFocus, equals: .centerX)
                         .disabled(selectedCircle != nil && !hasCenterPoint)
                     coordinateField("Aᵧ", text: $centerY)
+                            .focused($coordinateFocus, equals: .centerY)
                         .disabled(selectedCircle != nil && !hasCenterPoint)
                     coordinateField("Bₓ", text: $throughX)
+                            .focused($coordinateFocus, equals: .throughX)
                         .disabled(selectedCircle != nil && !hasThroughPoint)
                     coordinateField("Bᵧ", text: $throughY)
+                            .focused($coordinateFocus, equals: .throughY)
                         .disabled(selectedCircle != nil && !hasThroughPoint)
                     if selectedCircle != nil {
                         Button("更新 A") {
@@ -341,11 +412,11 @@ struct PlaneGeometryWorkspaceView: View {
         .padding(20)
         .frame(minWidth: 800, minHeight: 460)
         .onAppear {
-            reconcileSelection()
-            loadPointCoordinates()
+            applyToolDestination()
             reconcilePointSelection()
             loadSelectedPointCoordinates()
         }
+        .onChange(of: destination) { _ in applyToolDestination() }
         .onChange(of: selectedCircleID) { _ in
             halfPlaneCut = nil
             for index in Array(pointDragPreviews.keys) { cancelCanvasDragPreview(view: index) }
@@ -372,6 +443,23 @@ struct PlaneGeometryWorkspaceView: View {
             }
         }
         .onExitCommand(perform: cancelCanvasGestureOrDismiss)
+    }
+
+    private func applyToolDestination() {
+        if destination == .workspace {
+            reconcileSelection()
+            loadPointCoordinates()
+            return
+        }
+        selectedCircleID = nil
+        useApproximateCoordinates = false
+        centerX = "0"; centerY = "0"
+        throughX = "3"; throughY = "4"
+        centerXErrorBound = ""; centerYErrorBound = ""
+        throughXErrorBound = ""; throughYErrorBound = ""
+        circleCommandFocused = false
+        coordinateFocus = .centerX
+        message = "A 是圆心，B 是圆经过的点。填好坐标后点「创建圆」。"
     }
 
     private func coordinateField(_ label: String, text: Binding<String>) -> some View {
@@ -1010,7 +1098,14 @@ struct PlaneGeometryWorkspaceView: View {
         guard let command = try? PlaneGeometryCircleCommand(input) else {
             throw PlaneGeometryCoordinateInputError.invalidFormat
         }
-        return try commitConstruction(center: command.center, through: command.through, in: &session)
+        return try commitCircleCommand(command, in: &session)
+    }
+
+    @discardableResult
+    static func commitCircleCommand(
+        _ command: PlaneGeometryCircleCommand, in session: inout PlaneGeometryDocumentArchiveSession
+    ) throws -> EntityID {
+        try commitConstruction(center: command.center, through: command.through, in: &session)
     }
 
     private static func commitConstruction(

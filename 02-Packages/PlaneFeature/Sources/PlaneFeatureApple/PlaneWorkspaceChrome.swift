@@ -56,6 +56,36 @@ enum PlaneCanvasDisplayMode: CaseIterable, Equatable {
     }
 }
 
+enum PlaneGeometryToolDestination: Equatable {
+    case workspace
+    case newCircle
+
+    static func toolbarMenu(
+        onOpen: @escaping @MainActor (Self) -> Void
+    ) -> WorkspaceToolbarMenu {
+        WorkspaceToolbarMenu(
+            id: "plane-geometry-tools",
+            glyph: .text("几何"),
+            label: "几何工具",
+            style: .capsule(showsDropdownIndicator: true),
+            items: [
+                WorkspaceToolbarMenuItem(
+                    id: "plane-geometry-circle",
+                    systemImage: "circle",
+                    label: "通过坐标新建圆",
+                    action: { onOpen(.newCircle) }
+                ),
+                WorkspaceToolbarMenuItem(
+                    id: "plane-geometry-point",
+                    systemImage: "point.3.connected.trianglepath.dotted",
+                    label: "管理几何对象",
+                    action: { onOpen(.workspace) }
+                ),
+            ]
+        )
+    }
+}
+
 struct PlaneWorkspaceChrome: View {
     @ObservedObject var workspace: PlaneWorkspaceModel
     @Binding var showsExpressions: Bool
@@ -70,7 +100,7 @@ struct PlaneWorkspaceChrome: View {
     let onSave: @MainActor () -> Void
     let onOpen: @MainActor () -> Void
     let onRestoreOpened: @MainActor () -> Void
-    let onOpenGeometry: @MainActor () -> Void
+    let onOpenGeometry: @MainActor (PlaneGeometryToolDestination) -> Void
 
     private var selectedPlot: PlaneRealtimePlotModel { workspace.selectedPlot }
 
@@ -119,26 +149,7 @@ struct PlaneWorkspaceChrome: View {
                         ),
                     ]
                 )),
-                .menu(WorkspaceToolbarMenu(
-                    id: "plane-geometry-tools",
-                    glyph: .dot(size: 5),
-                    label: "几何对象构建",
-                    style: .capsule(showsDropdownIndicator: true),
-                    items: [
-                        WorkspaceToolbarMenuItem(
-                            id: "plane-geometry-point",
-                            systemImage: "circle",
-                            label: "点与过点圆构建",
-                            action: onOpenGeometry
-                        ),
-                        WorkspaceToolbarMenuItem(
-                            id: "plane-geometry-circle",
-                            systemImage: "circle.dotted",
-                            label: "圆构建工作区",
-                            action: onOpenGeometry
-                        ),
-                    ]
-                )),
+                .menu(PlaneGeometryToolDestination.toolbarMenu(onOpen: onOpenGeometry)),
                 .menu(WorkspaceToolbarMenu(
                     id: "plane-function-tools",
                     glyph: .text("f(x)"),

@@ -2,6 +2,7 @@
 import CanvasCore
 import DocumentModel
 import Formula
+import FormulaUI
 import Foundation
 import Geometry
 import GeometryPersistence
@@ -12,6 +13,16 @@ import Testing
 
 @MainActor
 struct PlaneFormalWorkspaceTests {
+    @Test func objectPreviewAllocatesHeightForTallFormulasAtItsNormalScale() {
+        let scale = PlaneObjectFormulaSizing.scale
+        let short = PlaneObjectFormulaSizing.inkSize(for: LayoutSize(width: 30, height: 20))
+        let tall = PlaneObjectFormulaSizing.inkSize(for: LayoutSize(width: 300, height: 92))
+        #expect(scale * 19 >= 15)
+        #expect(short.height == 28)
+        #expect(tall.height >= 92 * scale + 4)
+        #expect(tall.width >= 300 * scale + 2)
+    }
+
     @Test func samplingInspectionWireContractBoundsEvidenceAndRejectsStaleFindings() async throws {
         let workspace = try PlaneWorkspaceModel()
         try await until { !workspace.layers.isEmpty }

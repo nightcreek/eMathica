@@ -1382,7 +1382,11 @@ private struct LayoutBuilder {
             let comma = try shaped(",", .operation)
             let commaGap = metrics.nodeSpacing * 0.3 * scale
             let valueColumnWidth = rows.map { $0.0.box.width }.max() ?? 0
-            let totalHeight = rows.reduce(0) { $0 + max($1.0.box.height, $1.1.box.height) }
+            let rowExtents = rows.map { pair in
+                (ascent: max(pair.0.box.ascent, max(comma.box.ascent, pair.1.box.ascent)),
+                 descent: max(pair.0.box.descent, max(comma.box.descent, pair.1.box.descent)))
+            }
+            let totalHeight = rowExtents.reduce(0) { $0 + $1.ascent + $1.descent }
                 + Double(max(0, rows.count - 1)) * gap
             let contentBox = LayoutBox(width: 0, ascent: totalHeight / 2 + metrics.mathAxisHeight * scale,
                                        descent: max(0, totalHeight / 2 - metrics.mathAxisHeight * scale))
@@ -1392,16 +1396,16 @@ private struct LayoutBuilder {
             var placements = [add(brace, at: 0)]
             var top = -totalHeight / 2
             for (index, pair) in rows.enumerated() {
-                let rowHeight = max(pair.0.box.height, pair.1.box.height)
-                let baselineOffset = top + rowHeight / 2 + (pair.0.box.ascent - pair.0.box.descent) / 2
+                let extent = rowExtents[index]
+                let baselineOffset = top + extent.ascent
                 let columnsX = brace.box.width + gap
                 let commaX = columnsX + valueColumnWidth + commaGap
-                placements.append(add(pair.0, at: columnsX + valueColumnWidth - pair.0.box.width,
+                placements.append(add(pair.0, at: columnsX,
                                       baselineOffset: baselineOffset))
                 placements.append(add(comma, at: commaX, baselineOffset: baselineOffset))
                 placements.append(add(pair.1, at: commaX + comma.box.width + gap,
                                       baselineOffset: baselineOffset))
-                top += rowHeight + (index + 1 < rows.count ? gap : 0)
+                top += extent.ascent + extent.descent + (index + 1 < rows.count ? gap : 0)
             }
             return (placements, box(placements))
 

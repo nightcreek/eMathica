@@ -15,6 +15,7 @@ struct PlaneRealtimePlotInputOverlay: View {
     var showsKeyboard = true
     var onToggleKeyboard: () -> Void = {}
     var onActivateIdlePreview: () -> Void = {}
+    var commitCircle: ((PlaneGeometryCircleCommand) throws -> Void)?
     var onActivity: (@MainActor @Sendable (PlaneHostResourceActivity) -> Void)?
     var keyboardHandedness: MathKeyboardHandedness = .right
     var panelMaterialStrength: Double = 0.28
@@ -103,13 +104,19 @@ struct PlaneRealtimePlotInputOverlay: View {
             topAccessory: nil,
             handedness: keyboardHandedness,
             onCancelEditing: cancel,
-            onIntent: model.receiveKeyboardIntent
+            onIntent: { intent in
+                if workspaceEditing, intent == .confirm, commitCircle != nil {
+                    _ = model.confirmWorkspaceInput(commitCircle: commitCircle)
+                } else {
+                    model.receiveKeyboardIntent(intent)
+                }
+            }
         )
     }
 
     private func formulaSurface() -> PlaneRealtimePlotRenderSurface {
         let keyHandler: ((NSEvent) -> Bool)?
-        if workspaceEditing { keyHandler = { model.handleWorkspaceFormulaKey($0) } }
+        if workspaceEditing { keyHandler = { model.handleWorkspaceFormulaKey($0, commitCircle: commitCircle) } }
         else { keyHandler = nil }
         return PlaneRealtimePlotRenderSurface(
             frame: model.frame,
@@ -134,7 +141,7 @@ struct PlaneRealtimePlotInputOverlay: View {
                 editing: workspaceEditing, showsKeyboard: showsKeyboard, identifierPrefix: "plane-preview",
                 onToggleKeyboard: usesExternalKeyboard ? nil : onToggleKeyboard,
                 onCancel: model.cancelWorkspaceDraft,
-                onConfirm: { _ = model.commitWorkspaceDraft(queueIfSampling: true) }
+                onConfirm: { _ = model.confirmWorkspaceInput(commitCircle: commitCircle) }
             ) {
                 EmptyView()
             } formulaContent: {
