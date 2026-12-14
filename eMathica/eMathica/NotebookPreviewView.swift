@@ -4,6 +4,8 @@ import DocumentRuntime
 import Formula
 import FormulaUI
 import Notebook
+import ProductUI
+import ProductUIApple
 import SpaceFeatureApple
 import SwiftUI
 import UniformTypeIdentifiers
@@ -11,16 +13,23 @@ import UniformTypeIdentifiers
 /// Notebook document host. The page is the one shared space for text and calculators.
 struct NotebookPreviewView: View {
     @Environment(\.audioNotebookBackend) private var backend
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var editor: NotebookWorkspaceEditingSession?
     @State private var committed: NotebookWorkspaceEditingState?
     @State private var selected: NotebookPageID?
     @State private var drafts: [UUID: String] = [:]
     @State private var canvasOrigin: CGPoint = .zero
+    @State private var showsPages = false
     @State private var busy = false
     @State private var error: String?
     @State private var formulaRequest: FormulaRequest?
     @State private var activeTextBox: UUID?
     @State private var importingText = false
+    @State private var importingVisualFile = false
+    @State private var mediaStore: NotebookMediaFileStore?
+    @State private var spaceResources: NotebookSpaceResourceStore?
+    @State private var isEditingSpace = false
     private static let markdownType = UTType(filenameExtension: "md") ?? .plainText
 
     private struct FormulaRequest: Identifiable {
@@ -36,13 +45,16 @@ struct NotebookPreviewView: View {
 
     private var pages: [NotebookPage] { committed?.snapshot.content.pages ?? [] }
     private var page: NotebookPage? { pages.first { $0.id == selected } }
-    private var dirty: Bool { !drafts.isEmpty || formulaRequest != nil }
+    private var dirty: Bool { !drafts.isEmpty || formulaRequest != nil || isEditingSpace }
 
     private var objects: [NotebookPreviewCanvasBlock] {
         guard let workspace = committed?.snapshot.content, let page else { return [] }
         return page.canvas.objects.compactMap { object in
             switch object.content {
-            case .text, .formula: return NotebookPreviewCanvasBlock(object: object, kind: nil)
+            case .text, .formula, .table:
+                return NotebookPreviewCanvasBlock(object: object, kind: nil)
+            case .media(let media) where media.access == .embedded && (media.kind == .image || media.kind == .pdf):
+                return NotebookPreviewCanvasBlock(object: object, kind: nil)
             case .embeddedCalculator(let id):
                 guard let instance = workspace.moduleInstance(id: id),
                       let kind = NotebookPreviewCalculator(id: instance.moduleType) else { return nil }
@@ -52,32 +64,53 @@ struct NotebookPreviewView: View {
         }
     }
 
+    private var workspaceBackgroundColor: Color {
+        if colorScheme == .dark {
+            Color(red: 0.067, green: 0.082, blue: 0.110)
+        } else {
+            Color(red: 0.965, green: 0.972, blue: 0.982)
+        }
+    }
+
     var body: some View {
-        NavigationSplitView {
-            List(selection: Binding(get: { selected }, set: { if !busy && !dirty { select($0) } })) {
-                Section("页面") {
-                    ForEach(pages, id: \.id) { page in
-                        Label(page.title, systemImage: "doc.text").tag(page.id)
-                    }
-                }
-            }
-            .listStyle(.sidebar)
-            .disabled(busy || dirty)
-            .navigationSplitViewColumnWidth(min: 160, ideal: 195, max: 280)
-        } detail: {
+        let keyboardAnimation: Animation? = reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.88)
+
+        CalculatorWorkspaceShell(
+            showsObjects: showsPages,
+            showsInspector: false,
+            objectsWidth: 248,
+            objectsAccessibilityLabel: "页面列表",
+            objectsAccessibilityIdentifier: "notebook-pages-panel"
+        ) {
             Group {
                 if let page {
-                    NotebookPreviewCanvas(blocks: objects, canArrange: !busy && formulaRequest == nil, visibleOrigin: $canvasOrigin,
-                                          activeTextBox: $activeTextBox, formulaBox: formulaRequest?.objectID,
-                                          formulaLine: formulaRequest?.line, formulaModel: formulaRequest?.model,
-                                          textBinding: binding(for:), onPlace: place,
-                                          onEditFormula: { id, line, formula in beginFormula(id: id, line: line, original: formula) },
-                                          onNewFormula: { id in beginFormula(id: id, line: nil, original: nil) },
-                                          onPlaceNew: { kind in run { try await insert(kind) } },
-                                          onImportText: { if !dirty { importingText = true } },
-                                          onCopyFormula: { formula in run { try await insertFormula(formula) } },
-                                          onFormulaUnavailable: { error = "请先确认一条可复制的平面公式。" })
-                        .id(page.id)
+                    NotebookPreviewCanvas(
+                        blocks: objects,
+                        canArrange: !busy && formulaRequest == nil,
+                        visibleOrigin: $canvasOrigin,
+                        activeTextBox: $activeTextBox,
+                        formulaBox: formulaRequest?.objectID,
+                        formulaLine: formulaRequest?.line,
+                        formulaModel: formulaRequest?.model,
+                        textBinding: binding(for:),
+                        onPlace: place,
+                        onEditFormula: { id, line, formula in beginFormula(id: id, line: line, original: formula) },
+                        onNewFormula: { id in beginFormula(id: id, line: nil, original: nil) },
+                        onPlaceNew: { kind in run { try await insert(kind) } },
+                        onImportText: { if !dirty { importingVisualFile = false; importingText = true } },
+                        onImportVisualFile: { if !dirty { importingVisualFile = true; importingText = true } },
+                        onTableCellEdit: { id, row, column, expected, value in
+                            run { try await editTableCell(id: id, row: row, column: column, expected: expected, value: value) }
+                        },
+                        mediaStore: mediaStore,
+                        isEditingSpace: $isEditingSpace,
+                        openSpace: openSpace,
+                        saveSpace: saveSpace,
+                        onSpaceError: { error = $0 },
+                        onDeleteObject: { objectID in run { try await deleteObject(id: objectID) } }
+                    )
+                    .id(page.id)
+                    .padding(.top, 64)
                 } else if busy {
                     ProgressView("正在打开 Notebook…")
                 } else {
@@ -85,9 +118,47 @@ struct NotebookPreviewView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(.background)
-            .navigationTitle(page?.title ?? "Notebook")
-            .overlay(alignment: .bottom) {
+            .background(workspaceBackgroundColor)
+            .overlay(alignment: .bottomLeading) {
+                if let error {
+                    HStack(spacing: 10) {
+                        Label(error, systemImage: "exclamationmark.triangle.fill")
+                            .font(.callout)
+                            .foregroundStyle(.orange)
+                        if editor == nil {
+                            Button("重试") { run { try await open() } }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                        }
+                        Button {
+                            self.error = nil
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .help("关闭提示")
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+                    )
+                    .padding(16)
+                    .padding(.bottom, formulaRequest == nil ? 0 : 330)
+                }
+            }
+        } toolbar: {
+            WorkspaceTopToolbar(configuration: notebookToolbarConfiguration)
+        } objectsContent: {
+            pagesPanelContent
+        } inspectorContent: {
+            EmptyView()
+        } bottomBar: {
+            ZStack(alignment: .bottom) {
                 if let request = formulaRequest {
                     NotebookPreviewBottomMathKeyboard(
                         onIntent: request.model.receiveKeyboardIntent,
@@ -98,53 +169,231 @@ struct NotebookPreviewView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
-            .animation(.easeOut(duration: 0.18), value: formulaRequest?.id)
-            .onExitCommand { if formulaRequest != nil { cancelFormula() } }
-            .overlay(alignment: .bottomLeading) {
-                if let error {
-                    VStack(alignment: .leading) {
-                        Label(error, systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.orange)
-                        Button("关闭提示") { self.error = nil }
-                        if editor == nil { Button("重试") { run { try await open() } } }
-                    }
-                    .padding(12)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-                    .padding(14)
-                    .padding(.bottom, formulaRequest == nil ? 0 : 330)
-                }
-            }
+            .animation(keyboardAnimation, value: formulaRequest?.id)
         }
-        .toolbar {
-            Button("新建页", systemImage: "plus") { run { try await addPage() } }
-                .disabled(editor == nil || busy || dirty)
-            Button("撤销", systemImage: "arrow.uturn.backward") { run { try await history(undo: true) } }
-                .disabled(busy || dirty || committed?.canUndo != true)
-            Button("重做", systemImage: "arrow.uturn.forward") { run { try await history(undo: false) } }
-                .disabled(busy || dirty || committed?.canRedo != true)
-            Button("丢弃文字草稿", systemImage: "arrow.counterclockwise") { drafts.removeAll() }
-                .disabled(drafts.isEmpty || busy || formulaRequest != nil)
-            Button("保存文字", systemImage: "checkmark") { run { try await saveText() } }
+        .navigationTitle(page?.title ?? "Notebook")
+        .onExitCommand { if formulaRequest != nil { cancelFormula() } }
+        .background {
+            Group {
+                Button("保存文字") {
+                    run { try await saveText() }
+                }
                 .keyboardShortcut("s")
                 .disabled(drafts.isEmpty || busy || formulaRequest != nil)
-            Button("重读", systemImage: "arrow.clockwise") { run { try await reload() } }
-                .disabled(editor == nil || busy || dirty)
-        }
-        .background {
-            Button("数学键盘") {
-                if let id = activeTextBox { beginFormula(id: id, line: nil, original: nil) }
+
+                Button("数学键盘") {
+                    if let id = activeTextBox { beginFormula(id: id, line: nil, original: nil) }
+                }
+                .keyboardShortcut("m", modifiers: [.command, .shift])
+                .disabled(activeTextBox == nil || formulaRequest != nil || busy)
             }
-            .keyboardShortcut("m", modifiers: [.command, .shift])
-            .disabled(activeTextBox == nil || formulaRequest != nil || busy)
             .opacity(0)
             .accessibilityHidden(true)
         }
-        .fileImporter(isPresented: $importingText, allowedContentTypes: [.plainText, Self.markdownType]) { result in
-            run { try await insertImportedText(at: result.get()) }
+        .fileImporter(isPresented: $importingText,
+                      allowedContentTypes: importingVisualFile ? NotebookVisualFileImport.pickerTypes : [.plainText, Self.markdownType, .commaSeparatedText, .tabSeparatedText]) { result in
+            let isVisualFile = importingVisualFile
+            run {
+                let url = try result.get()
+                if isVisualFile { try await insertImportedVisualFile(at: url) }
+                else { try await insertImportedText(at: url) }
+            }
         }
         .task {
             if editor == nil && !busy { run { try await open() } }
         }
+    }
+
+    private var pagesPanelContent: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("页面")
+                    .font(.headline)
+                Spacer()
+                Button {
+                    run { try await addPage() }
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.callout.weight(.semibold))
+                }
+                .buttonStyle(.borderless)
+                .disabled(editor == nil || busy || dirty)
+                .help("新建页面")
+                .accessibilityLabel("新建页面")
+            }
+
+            if !drafts.isEmpty {
+                HStack(spacing: 6) {
+                    Text("文字草稿未保存")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                    Spacer()
+                    Button("保存") {
+                        run { try await saveText() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.mini)
+                    .disabled(busy || formulaRequest != nil)
+                }
+            }
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(pages, id: \.id) { item in
+                        let isSelected = item.id == selected
+                        Button {
+                            if !busy && !dirty { select(item.id) }
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "doc.text")
+                                    .foregroundStyle(isSelected ? Color.accentColor : .secondary)
+                                Text(item.title)
+                                    .font(.body.weight(isSelected ? .medium : .regular))
+                                    .lineLimit(1)
+                                Spacer(minLength: 4)
+                            }
+                            .padding(.vertical, 6)
+                            .padding(.horizontal, 8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .fill(isSelected ? Color.accentColor.opacity(0.16) : Color.clear)
+                            )
+                            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(isSelected ? Color.accentColor : .primary)
+                        .disabled(busy || dirty)
+                    }
+                }
+            }
+            .frame(maxHeight: 340)
+        }
+    }
+
+    private var notebookToolbarConfiguration: WorkspaceToolbarConfiguration {
+        let calculatorItems = NotebookPreviewCalculator.allCases.map { kind in
+            WorkspaceToolbarMenuItem(
+                id: "notebook-insert-\(kind.moduleType)",
+                systemImage: kind.icon,
+                label: "\(kind.title)计算器",
+                isEnabled: page != nil && !busy && formulaRequest == nil,
+                action: { run { try await insert(kind) } }
+            )
+        }
+
+        return WorkspaceToolbarConfiguration(
+            leading: [
+                .panelToggle(
+                    id: "notebook-pages-toggle",
+                    systemImage: "sidebar.left",
+                    label: "页面",
+                    isActive: showsPages,
+                    action: { showsPages.toggle() }
+                ),
+                .menu(WorkspaceToolbarMenu(
+                    id: "notebook-file-menu",
+                    systemImage: "folder",
+                    label: "页面与文档",
+                    style: .circle,
+                    items: [
+                        WorkspaceToolbarMenuItem(
+                            id: "notebook-new-page",
+                            systemImage: "doc.badge.plus",
+                            label: "新建页面",
+                            isEnabled: editor != nil && !busy && !dirty,
+                            action: { run { try await addPage() } }
+                        ),
+                        WorkspaceToolbarMenuItem(
+                            id: "notebook-save-text",
+                            systemImage: "checkmark.circle",
+                            label: "保存文字",
+                            isEnabled: !drafts.isEmpty && !busy && formulaRequest == nil,
+                            action: { run { try await saveText() } }
+                        ),
+                        WorkspaceToolbarMenuItem(
+                            id: "notebook-discard-drafts",
+                            systemImage: "arrow.counterclockwise",
+                            label: "丢弃文字草稿",
+                            isEnabled: !drafts.isEmpty && !busy && formulaRequest == nil,
+                            action: { drafts.removeAll() }
+                        ),
+                        WorkspaceToolbarMenuItem(
+                            id: "notebook-import-text",
+                            systemImage: "square.and.arrow.down",
+                            label: "导入文本或表格…",
+                            isEnabled: page != nil && !busy && !dirty,
+                            action: { importingVisualFile = false; importingText = true }
+                        ),
+                        WorkspaceToolbarMenuItem(
+                            id: "notebook-reload",
+                            systemImage: "arrow.clockwise",
+                            label: "从磁盘重读",
+                            isEnabled: editor != nil && !busy && !dirty,
+                            action: { run { try await reload() } }
+                        ),
+                    ]
+                )),
+            ],
+            center: [
+                .menu(WorkspaceToolbarMenu(
+                    id: "notebook-insert-tools",
+                    systemImage: "plus.square.on.square",
+                    label: "插入内容",
+                    isActive: true,
+                    style: .capsule(showsDropdownIndicator: true),
+                    items: [
+                        WorkspaceToolbarMenuItem(
+                            id: "notebook-insert-text",
+                            systemImage: "textformat",
+                            label: "新建文本框",
+                            isEnabled: page != nil && !busy && formulaRequest == nil,
+                            action: { run { try await insert(nil) } }
+                        ),
+                        WorkspaceToolbarMenuItem(
+                            id: "notebook-insert-formula",
+                            systemImage: "function",
+                            label: "插入数学公式",
+                            isEnabled: activeTextBox != nil && formulaRequest == nil && !busy,
+                            action: {
+                                if let id = activeTextBox {
+                                    beginFormula(id: id, line: nil, original: nil)
+                                }
+                            }
+                        ),
+                        WorkspaceToolbarMenuItem(
+                            id: "notebook-insert-markdown",
+                            systemImage: "doc.text",
+                            label: "导入文本或表格…",
+                            isEnabled: page != nil && !busy && !dirty,
+                            action: { importingVisualFile = false; importingText = true }
+                        ),
+                    ]
+                )),
+                .menu(WorkspaceToolbarMenu(
+                    id: "notebook-calculator-tools",
+                    systemImage: "square.grid.2x2",
+                    label: "嵌入计算器",
+                    style: .capsule(showsDropdownIndicator: true),
+                    items: calculatorItems
+                )),
+            ],
+            trailing: [
+                .undoButton(
+                    id: "notebook-undo",
+                    isEnabled: !busy && !dirty && committed?.canUndo == true,
+                    action: { run { try await history(undo: true) } }
+                ),
+                .redoButton(
+                    id: "notebook-redo",
+                    isEnabled: !busy && !dirty && committed?.canRedo == true,
+                    action: { run { try await history(undo: false) } }
+                ),
+            ],
+            leadingAccessibilityLabel: "页面与文档操作",
+            centerAccessibilityLabel: "插入文本、公式与嵌入式计算器",
+            trailingAccessibilityLabel: "撤销与重做"
+        )
     }
 
     private func binding(for id: UUID) -> Binding<String> {
@@ -161,7 +410,7 @@ struct NotebookPreviewView: View {
     }
 
     private func run(_ work: @escaping @MainActor () async throws -> Void) {
-        guard !busy else { return }
+        guard !busy, !isEditingSpace else { return }
         busy = true
         error = nil
         Task { @MainActor in
@@ -188,14 +437,27 @@ struct NotebookPreviewView: View {
             session = try await composition.openNotebookEditingSession(at: url)
         } catch NotebookWorkspaceFileStoreError.sourceNotFound {
             let first = try NotebookPage(title: "第 1 页")
-            let text = try NotebookPreviewPlacement.textBox(
-                "", frame: CGRect(x: 24, y: 24, width: 440, height: 170)
-            )
-            let empty = try NotebookWorkspace(title: "Notebook", pages: [first.insertingCanvasObject(text)])
+            let empty = try NotebookWorkspace(title: "Notebook", pages: [first])
             session = try await composition.createNotebookEditingSession(empty, at: url)
         }
+        mediaStore = NotebookMediaFileStore(rootURL: directory.appendingPathComponent("Media", isDirectory: true))
+        spaceResources = NotebookSpaceResourceStore(root: directory.appendingPathComponent("Space", isDirectory: true))
         editor = session
         apply(await session.state())
+    }
+
+    private func openSpace(_ moduleID: NotebookModuleInstanceID) async throws -> NotebookSpaceEditingDraft {
+        guard !busy, let committed, let spaceResources else { throw NotebookSpaceResourceError.wrongModule }
+        busy = true
+        defer { busy = false }
+        return try await NotebookSpaceEditingDraft.open(moduleID: moduleID, state: committed, using: spaceResources)
+    }
+
+    private func saveSpace(_ draft: NotebookSpaceEditingDraft) async throws {
+        guard !busy, let editor, let spaceResources else { throw NotebookSpaceResourceError.wrongModule }
+        busy = true
+        defer { busy = false }
+        if let next = try await draft.save(to: editor, using: spaceResources) { apply(next) }
     }
 
     private func select(_ id: NotebookPageID?) {
@@ -224,14 +486,42 @@ struct NotebookPreviewView: View {
               selecting: page.id)
     }
 
+    private func insertImportedVisualFile(at url: URL) async throws {
+        guard !dirty, let editor, let committed, let page, let mediaStore else { return }
+        let index = page.canvas.objects.count
+        let frame = NotebookPreviewPlacement.initialFrame(index: index, near: canvasOrigin)
+        let position = try NotebookCanvasTransform(x: frame.minX, y: frame.minY, width: 360, height: 240)
+        let receipt = try await NotebookVisualFileImport.insert(at: url, media: mediaStore, session: editor,
+            pageID: page.id, transform: position, zIndex: index, basedOn: committed.basis)
+        apply(receipt.state, selecting: page.id)
+    }
+
     private func insertImportedText(at url: URL) async throws {
         guard !dirty, let editor, let committed, let page else { return }
-        let content = try NotebookTextFileImport.read(at: url)
         var frame = NotebookPreviewPlacement.initialFrame(index: page.canvas.objects.count, near: canvasOrigin)
         frame.size = CGSize(width: 440, height: 220)
-        let object = try NotebookPreviewPlacement.textBox(content, frame: frame, zIndex: page.canvas.objects.count)
+        let object: NotebookCanvasObject
+        if NotebookTableFileImport.accepts(url) {
+            let table = try NotebookTableFileImport.read(at: url)
+            object = NotebookCanvasObject(transform: try NotebookPreviewPlacement.transform(for: frame),
+                                          zIndex: page.canvas.objects.count, content: .table(table))
+        } else {
+            let content = try NotebookTextFileImport.read(at: url)
+            object = try NotebookPreviewPlacement.textBox(content, frame: frame, zIndex: page.canvas.objects.count)
+        }
         let candidate = try committed.snapshot.content.replacingPage(page.insertingCanvasObject(object))
         apply(try await editor.commit(candidate, basedOn: committed.basis))
+    }
+
+    private func editTableCell(id: UUID, row: Int, column: Int, expected: NotebookTableCell,
+                               value: String) async throws {
+        guard !dirty, let editor, let committed, let page,
+              case .table(let table)? = page.canvas.object(id: id)?.content,
+              table.rows.indices.contains(row), table.rows[row].indices.contains(column),
+              table.rows[row][column] == expected, expected.formula == nil else { return }
+        let edited = try table.replacingCell(atRow: row, column: column, with: .init(text: value))
+        let next = try page.replacingCanvasTable(objectID: id, with: edited)
+        apply(try await editor.commit(committed.snapshot.content.replacingPage(next), basedOn: committed.basis))
     }
 
     private func insert(_ kind: NotebookPreviewCalculator?) async throws {
@@ -303,15 +593,27 @@ struct NotebookPreviewView: View {
         formulaRequest = nil
     }
 
-    private func insertFormula(_ formula: Formula) async throws {
-        guard let page, let committed, let editor else { return }
-        var frame = NotebookPreviewPlacement.initialFrame(index: page.canvas.objects.count, near: canvasOrigin)
-        frame.size = CGSize(width: 340, height: 150)
-        let copy = try Formula(content: formula.content)
-        let object = NotebookCanvasObject(transform: try NotebookPreviewPlacement.transform(for: frame),
-                zIndex: page.canvas.objects.count, content: .text(NotebookPreviewPlacement.textContent("", formulas: [copy])))
-        let content = try committed.snapshot.content.replacingPage(page.insertingCanvasObject(object))
-        apply(try await editor.commit(content, basedOn: committed.basis))
+    private func deleteObject(id objectID: UUID) async throws {
+        guard let editor, let committed, let page,
+              let object = page.canvas.object(id: objectID) else { return }
+        if formulaRequest?.objectID == objectID {
+            formulaRequest = nil
+        }
+        if activeTextBox == objectID {
+            activeTextBox = nil
+        }
+        drafts.removeValue(forKey: objectID)
+
+        let next: NotebookWorkspace
+        if case .embeddedCalculator(let instanceID) = object.content {
+            next = try committed.snapshot.content
+                .removingModuleInstance(id: instanceID, dependencyPolicy: .removeIncidentDependencies)
+                .workspace
+        } else {
+            let updatedPage = try page.removingCanvasObject(id: objectID)
+            next = try committed.snapshot.content.replacingPage(updatedPage)
+        }
+        apply(try await editor.commit(next, basedOn: committed.basis))
     }
 
     private func place(id: UUID, frame: CGRect, finished: @escaping () -> Void) {

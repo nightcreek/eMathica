@@ -2,6 +2,7 @@ import AppKit
 import DataFeature
 import Formula
 import PlaneFeatureApple
+import ProductUIApple
 import SpaceFeatureApple
 import MathKeyboardApple
 import Notebook
@@ -13,6 +14,10 @@ struct NotebookPreviewCanvasBlock: Identifiable {
     var id: UUID { object.id }
     var formula: Formula? {
         guard case .formula(let value) = object.content else { return nil }
+        return value
+    }
+    var table: NotebookTableContent? {
+        guard case .table(let value) = object.content else { return nil }
         return value
     }
     var textFormulas: [Formula] {
@@ -35,41 +40,40 @@ struct NotebookPreviewCanvas: View {
     let onNewFormula: (UUID) -> Void
     let onPlaceNew: (NotebookPreviewCalculator?) -> Void
     let onImportText: () -> Void
-    let onCopyFormula: (Formula) -> Void
-    let onFormulaUnavailable: () -> Void
+    let onImportVisualFile: () -> Void
+    let onTableCellEdit: (UUID, Int, Int, NotebookTableCell, String) -> Void
+    let mediaStore: NotebookMediaFileStore?
+    @Binding var isEditingSpace: Bool
+    let openSpace: (NotebookModuleInstanceID) async throws -> NotebookSpaceEditingDraft
+    let saveSpace: (NotebookSpaceEditingDraft) async throws -> Void
+    let onSpaceError: (String) -> Void
+    let onDeleteObject: (UUID) -> Void
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @StateObject private var calculatorRegistry = NotebookEmbeddedCalculatorRegistry()
     @State private var interaction = NotebookPreviewInteraction()
     @State private var planeWorkspaces: [UUID: PlaneWorkspaceModel] = [:]
+    @State private var showsCalculatorChrome = true
+    @State private var showsOuterCalculatorKeyboard = false
+    @State private var spaceKeyboardRelay = SpaceEmbeddedMathKeyboardRelay()
+    @State private var editorWindowSize: CGSize?
+    @State private var spaceDraft: NotebookSpaceEditingDraft?
+    @State private var spaceTransition = false
+    @State private var spaceLoadTask: Task<Void, Never>?
+    @State private var spaceSaveError: String?
+    @State private var spaceIsPlotting = false
+    @GestureState private var editorResizeDelta: CGSize = .zero
 
     private var focusedCalculator: NotebookPreviewCanvasBlock? {
         blocks.first { $0.id == interaction.editing && $0.kind != nil }
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            if let calculator = focusedCalculator, let kind = calculator.kind {
-                HStack {
-                    Button("返回笔记", systemImage: "chevron.backward", action: endEditing)
-                    Spacer()
-                    Text(kind.title + "计算器").font(.headline)
-                    Spacer()
-                    if kind == .plane {
-                        Button("插入笔记", systemImage: "function") {
-                            do {
-                                guard let copy = try planeWorkspaces[calculator.id]?.copySelectedCommittedFormula() else {
-                                    onFormulaUnavailable(); return
-                                }
-                                onCopyFormula(copy)
-                                endEditing()
-                            } catch { onFormulaUnavailable() }
-                        }
-                        .disabled(!canArrange || planeWorkspaces[calculator.id] == nil)
-                    }
-                }
-                .padding(.horizontal, 16)
-                .frame(height: 34)
-                Divider()
-            }
-            GeometryReader { viewport in
+        let focusAnimation: Animation? = reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.86)
+
+        GeometryReader { viewport in
+            ZStack {
+                // Underlying Notebook canvas — stays visible and heavily blurred while a calculator is being edited.
                 ScrollView([.horizontal, .vertical]) {
                     ZStack(alignment: .topLeading) {
                         let width = max(viewport.size.width, (blocks.map { $0.object.transform.x + $0.object.transform.width }.max() ?? 0) + 380)
@@ -84,22 +88,27 @@ struct NotebookPreviewCanvas: View {
                                         Button(kind.title + "计算器", systemImage: kind.icon) { onPlaceNew(kind) }
                                     }
                                     Divider()
-                                    Button("导入文本或 Markdown…", systemImage: "square.and.arrow.down", action: onImportText)
+                                    Button("导入文本或表格…", systemImage: "square.and.arrow.down", action: onImportText)
+                                    Button("导入图片或 PDF…", systemImage: "photo", action: onImportVisualFile)
+                                        .disabled(mediaStore == nil)
                                 }
                             }
                         ForEach(blocks) { block in
-                            let expanded = focusedCalculator?.id == block.id
-                            let shown = focusedCalculator == nil || expanded
-                            NotebookPreviewFloatingObject(block: block, canArrange: canArrange,
-                                selected: interaction.selection == block.id, editing: interaction.editing == block.id || formulaBox == block.id,
+                            let isFocusedCalculator = focusedCalculator?.id == block.id
+                            NotebookPreviewFloatingObject(
+                                block: block,
+                                canArrange: canArrange,
+                                selected: interaction.selection == block.id,
+                                editing: (!isFocusedCalculator && interaction.editing == block.id) || formulaBox == block.id,
                                 graphSelected: interaction.canNavigateGraph(block.id),
-                                focusedFrame: expanded
-                                    ? NotebookPreviewPlacement.focusedFrame(viewport: viewport.size, origin: visibleOrigin)
-                                    : nil,
+                                focusedFrame: nil,
+                                calculatorRegistry: calculatorRegistry,
                                 text: block.kind == nil ? textBinding(block.id) : .constant(""),
+                                mediaStore: mediaStore,
                                 formulaLine: formulaLine,
                                 formulaModel: formulaBox == block.id ? formulaModel : nil,
-                                select: { choose(block.id) }, edit: {
+                                select: { choose(block.id) },
+                                edit: {
                                     if let formula = block.formula {
                                         choose(block.id)
                                         onEditFormula(block.id, nil, formula)
@@ -107,12 +116,15 @@ struct NotebookPreviewCanvas: View {
                                 },
                                 editFormulaLine: { line, formula in onEditFormula(block.id, line, formula) },
                                 newFormula: { beginEditing(block.id); onNewFormula(block.id) },
+                                onTableCellEdit: { row, column, expected, value in
+                                    onTableCellEdit(block.id, row, column, expected, value)
+                                },
                                 finish: endEditing,
                                 onPlaneWorkspace: { workspace in planeWorkspaces[block.id] = workspace },
-                                place: { frame, finished in onPlace(block.id, frame, finished) })
-                            .opacity(shown ? 1 : 0)
-                            .allowsHitTesting(shown)
-                            .accessibilityHidden(!shown)
+                                onDelete: { deleteBlock(block.id) },
+                                place: { frame, finished in onPlace(block.id, frame, finished) }
+                            )
+                            .opacity(isFocusedCalculator ? 0.25 : 1)
                             .zIndex(interaction.selection == block.id ? Double(Int32.max) : Double(block.object.zIndex))
                         }
                     }
@@ -128,26 +140,267 @@ struct NotebookPreviewCanvas: View {
                     }
                 }
                 .coordinateSpace(name: "notebook-preview-viewport")
-            }
+                .blur(radius: focusedCalculator != nil ? 24 : 0)
+                .scaleEffect(focusedCalculator != nil ? 0.985 : 1.0)
+                .allowsHitTesting(focusedCalculator == nil)
+                .animation(focusAnimation, value: focusedCalculator?.id)
 
+                // Centered floating feathered-edge calculator editor overlay
+                if let calculator = focusedCalculator, let kind = calculator.kind {
+                    let outerKeyboardHeight: CGFloat = (kind == .plane && showsOuterCalculatorKeyboard) ? 280 : 0
+                    let maxOverlayWidth = max(480, viewport.size.width - 56)
+                    let maxOverlayHeight = max(320, viewport.size.height - 64 - outerKeyboardHeight)
+                    let defaultWidth = min(maxOverlayWidth, 1080)
+                    let defaultHeight = min(maxOverlayHeight, 720)
+                    let baseSize = editorWindowSize ?? CGSize(width: defaultWidth, height: defaultHeight)
+                    let overlayWidth = min(maxOverlayWidth, max(480, baseSize.width + editorResizeDelta.width * 2))
+                    let overlayHeight = min(maxOverlayHeight, max(320, baseSize.height + editorResizeDelta.height * 2))
+
+                    Rectangle()
+                        .fill(
+                            colorScheme == .dark
+                                ? Color.black.opacity(0.36)
+                                : Color.white.opacity(0.28)
+                        )
+                        .background(.ultraThinMaterial.opacity(0.55))
+                        .ignoresSafeArea()
+                        .contentShape(Rectangle())
+                        .onTapGesture(perform: endEditing)
+                        .transition(.opacity)
+
+                    VStack(spacing: 10) {
+                        HStack(spacing: 10) {
+                            Button(action: endEditing) {
+                                Label("返回笔记", systemImage: "chevron.backward")
+                                    .font(.callout.weight(.medium))
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.regular)
+
+                            Button {
+                                withAnimation(focusAnimation) {
+                                    showsCalculatorChrome.toggle()
+                                }
+                            } label: {
+                                Label(
+                                    showsCalculatorChrome ? "隐藏工具栏" : "显示工具栏",
+                                    systemImage: showsCalculatorChrome ? "rectangle.inset.filled" : "rectangle"
+                                )
+                                .font(.callout.weight(.medium))
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.regular)
+                            .help(showsCalculatorChrome ? "隐藏计算器内部工具栏与面板" : "显示计算器内部工具栏与面板")
+
+                            Spacer()
+
+                            HStack(spacing: 6) {
+                                Image(systemName: kind.icon)
+                                    .foregroundStyle(kind.accentColor)
+                                Text(kind.title + "计算器")
+                                    .font(.headline)
+                            }
+
+                            Spacer()
+
+                            HStack(spacing: 8) {
+                                if kind != .data {
+                                    Button {
+                                        withAnimation(focusAnimation) {
+                                            showsOuterCalculatorKeyboard.toggle()
+                                        }
+                                    } label: {
+                                        Label(
+                                            showsOuterCalculatorKeyboard ? "收起键盘" : "数学键盘",
+                                            systemImage: showsOuterCalculatorKeyboard ? "keyboard.chevron.compact.down" : "keyboard"
+                                        )
+                                        .font(.callout.weight(.medium))
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.regular)
+                                    .disabled(kind == .space && !spaceKeyboardRelay.isConnected)
+                                }
+
+                                Button(role: .destructive) {
+                                    deleteBlock(calculator.id)
+                                } label: {
+                                    Label("删除", systemImage: "trash")
+                                        .font(.callout.weight(.medium))
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.regular)
+                                .disabled(!canArrange || kind == .space)
+                                .help("删除此计算器")
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(.regularMaterial, in: Capsule())
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.08), lineWidth: 1)
+                        )
+                        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.30 : 0.10), radius: 14, y: 6)
+                        .frame(width: overlayWidth)
+
+                        ZStack(alignment: .bottomTrailing) {
+                            NotebookPreviewCalculatorHost(
+                                objectID: calculator.id,
+                                kind: kind,
+                                editing: true,
+                                registry: calculatorRegistry,
+                                onPlaneWorkspace: { workspace in planeWorkspaces[calculator.id] = workspace },
+                                spaceSession: spaceDraft?.session
+                            )
+                            .environment(\.calculatorHidesChrome, !showsCalculatorChrome)
+                            .environment(\.calculatorUsesExternalKeyboard, true)
+                            .allowsHitTesting(!spaceTransition)
+                            .disabled(spaceTransition)
+                            .environment(\.spaceExternalMathKeyboardRelay, kind == .space ? spaceKeyboardRelay : nil)
+                            .environment(\.spaceExternalMathKeyboardInset,
+                                         kind == .space && showsOuterCalculatorKeyboard && spaceKeyboardRelay.isConnected ? 280 : 0)
+                            .frame(width: overlayWidth, height: max(260, overlayHeight - 56))
+                            .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+                            .mask(NotebookFeatheredEdgeMask(cornerRadius: 26, featherWidth: 16))
+                            .shadow(
+                                color: Color.black.opacity(colorScheme == .dark ? 0.45 : 0.16),
+                                radius: 34,
+                                x: 0,
+                                y: 14
+                            )
+
+                            // Bottom-right drag handle to resize the floating calculator window freely
+                            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 28, height: 28)
+                                .background(.regularMaterial, in: Circle())
+                                .overlay(
+                                    Circle()
+                                        .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.8)
+                                )
+                                .padding(14)
+                                .contentShape(Circle())
+                                .gesture(
+                                    DragGesture(minimumDistance: 2)
+                                        .updating($editorResizeDelta) { value, state, _ in
+                                            state = value.translation
+                                        }
+                                        .onEnded { value in
+                                            let nextWidth = min(maxOverlayWidth, max(480, baseSize.width + value.translation.width * 2))
+                                            let nextHeight = min(maxOverlayHeight, max(320, baseSize.height + value.translation.height * 2))
+                                            editorWindowSize = CGSize(width: nextWidth, height: nextHeight)
+                                        }
+                                )
+                                .help("拖动调整计算器窗口大小")
+                                .accessibilityLabel("调整计算器窗口大小")
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                    .padding(.bottom, outerKeyboardHeight)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                    .zIndex(Double(Int32.max) - 1)
+
+                    // Shared outer large math keyboard at the bottom of the Notebook window
+                    if kind == .plane || (kind == .space && spaceKeyboardRelay.isConnected) {
+                        let keyboardWidth = max(480, min(1_120, viewport.size.width - 32))
+                        MathKeyboardView(
+                            panelMaterialStrength: 0.28,
+                            topAccessory: nil,
+                            onCancelEditing: {
+                                withAnimation(focusAnimation) {
+                                    showsOuterCalculatorKeyboard = false
+                                }
+                                if kind == .space { spaceKeyboardRelay.cancel() }
+                            },
+                            onIntent: { intent in
+                                guard !spaceTransition, focusedCalculator?.id == calculator.id else { return }
+                                if kind == .space { spaceKeyboardRelay.send(intent) }
+                                else { planeWorkspaces[calculator.id]?.receiveExternalKeyboardIntent(intent) }
+                            }
+                        )
+                        .frame(width: keyboardWidth, height: 268, alignment: .bottom)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                        .padding(.bottom, 12)
+                        .offset(y: showsOuterCalculatorKeyboard ? 0 : 310)
+                        .opacity(showsOuterCalculatorKeyboard ? 1 : 0)
+                        .allowsHitTesting(showsOuterCalculatorKeyboard)
+                        .accessibilityHidden(!showsOuterCalculatorKeyboard)
+                        .animation(focusAnimation, value: showsOuterCalculatorKeyboard)
+                        .zIndex(Double(Int32.max))
+                    }
+                }
+            }
+            .animation(focusAnimation, value: focusedCalculator?.id)
+        }
+        .onDeleteCommand {
+            if canArrange, interaction.editing == nil, formulaBox == nil, let selectedID = interaction.selection {
+                deleteBlock(selectedID)
+            }
         }
         .onExitCommand(perform: endEditing)
+        .alert("3D 正在绘图", isPresented: $spaceIsPlotting) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text("等这次绘图完成后，再点「返回笔记」。目前没有退出或保存旧图。")
+        }
+        .alert("内嵌 3D 未保存", isPresented: Binding(
+            get: { spaceSaveError != nil }, set: { if !$0 { spaceSaveError = nil } }
+        )) {
+            Button("继续编辑", role: .cancel) {}
+            Button("放弃此次更改并返回", role: .destructive) {
+                spaceDraft = nil
+                isEditingSpace = false
+                finishEditing()
+            }
+        } message: {
+            Text(spaceSaveError ?? "")
+        }
         .onChange(of: blocks.map(\.id)) { _, ids in
             if let id = interaction.selection, !ids.contains(id) { choose(nil) }
+        }
+        .onDisappear {
+            spaceLoadTask?.cancel()
+            isEditingSpace = false
+            spaceKeyboardRelay.deactivate()
+            calculatorRegistry.removeAll()
         }
     }
 
     private func choose(_ id: UUID?) {
-        guard formulaBox == nil else { return }
+        guard formulaBox == nil, !isEditingSpace, !spaceTransition else { return }
         activeTextBox = nil
         if interaction.editing != nil { NSApp.keyWindow?.makeFirstResponder(nil) }
         interaction.select(id)
     }
 
     private func beginEditing(_ id: UUID) {
-        guard formulaBox == nil else { return }
-        if let object = blocks.first(where: { $0.id == id })?.object, case .text = object.content {
-            activeTextBox = id
+        guard formulaBox == nil, !spaceTransition, !isEditingSpace else { return }
+        if let block = blocks.first(where: { $0.id == id }), block.kind == .space,
+           case .embeddedCalculator(let moduleID) = block.object.content {
+            spaceTransition = true
+            spaceLoadTask = Task { @MainActor in
+                defer { spaceTransition = false; spaceLoadTask = nil }
+                do {
+                    let draft = try await openSpace(moduleID)
+                    try Task.checkCancellation()
+                    activeTextBox = nil
+                    NSApp.keyWindow?.makeFirstResponder(nil)
+                    spaceDraft = draft
+                    isEditingSpace = true
+                    interaction.edit(id)
+                } catch is CancellationError {
+                    return
+                } catch {
+                    onSpaceError("无法打开内嵌 3D：\(error.localizedDescription)")
+                }
+            }
+            return
+        }
+        if let object = blocks.first(where: { $0.id == id })?.object {
+            if case .media = object.content { choose(id); return }
+            if case .text = object.content { activeTextBox = id }
+            else { activeTextBox = nil }
         } else {
             activeTextBox = nil
         }
@@ -155,8 +408,45 @@ struct NotebookPreviewCanvas: View {
         interaction.edit(id)
     }
 
+    private func deleteBlock(_ id: UUID) {
+        guard canArrange, !isEditingSpace, !spaceTransition else { return }
+        if interaction.editing == id {
+            endEditing()
+        }
+        if interaction.selection == id {
+            choose(nil)
+        }
+        planeWorkspaces.removeValue(forKey: id)
+        calculatorRegistry.remove(id: id)
+        onDeleteObject(id)
+    }
+
     private func endEditing() {
-        guard formulaBox == nil, interaction.editing != nil else { return }
+        guard formulaBox == nil, interaction.editing != nil, !spaceTransition else { return }
+        if let draft = spaceDraft {
+            spaceTransition = true
+            NSApp.keyWindow?.makeFirstResponder(nil)
+            Task { @MainActor in
+                defer { spaceTransition = false }
+                do {
+                    try await saveSpace(draft)
+                    spaceDraft = nil
+                    isEditingSpace = false
+                    finishEditing()
+                } catch SpaceEmbeddedCaptureError.plotInProgress {
+                    spaceIsPlotting = true
+                } catch {
+                    spaceSaveError = error.localizedDescription
+                }
+            }
+        } else {
+            finishEditing()
+        }
+    }
+
+    private func finishEditing() {
+        showsOuterCalculatorKeyboard = false
+        spaceKeyboardRelay.deactivate()
         activeTextBox = nil
         NSApp.keyWindow?.makeFirstResponder(nil)
         interaction.finish()
@@ -170,15 +460,19 @@ private struct NotebookPreviewFloatingObject: View {
     let editing: Bool
     let graphSelected: Bool
     let focusedFrame: CGRect?
+    let calculatorRegistry: NotebookEmbeddedCalculatorRegistry
     @Binding var text: String
+    let mediaStore: NotebookMediaFileStore?
     let formulaLine: Int?
     let formulaModel: SpaceFormulaEditorModel?
     let select: () -> Void
     let edit: () -> Void
     let editFormulaLine: (Int, Formula) -> Void
     let newFormula: () -> Void
+    let onTableCellEdit: (Int, Int, NotebookTableCell, String) -> Void
     let finish: () -> Void
     let onPlaneWorkspace: (PlaneWorkspaceModel?) -> Void
+    let onDelete: () -> Void
     let place: (CGRect, @escaping () -> Void) -> Void
 
     @GestureState private var moved: CGSize = .zero
@@ -236,6 +530,22 @@ private struct NotebookPreviewFloatingObject: View {
             .overlay(alignment: .bottom) { if selected && !editing { grip(horizontal: true) } }
             .overlay(alignment: .leading) { if selected && !editing { grip(horizontal: false) } }
             .overlay(alignment: .trailing) { if selected && !editing { grip(horizontal: false) } }
+            .overlay(alignment: .topTrailing) {
+                if selected && !editing && canArrange {
+                    Button(role: .destructive, action: onDelete) {
+                        Image(systemName: "trash")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 24, height: 24)
+                            .background(Color.red.opacity(0.88), in: Circle())
+                            .shadow(color: .black.opacity(0.22), radius: 4, y: 2)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(6)
+                    .help("删除此对象")
+                    .accessibilityLabel("删除对象")
+                }
+            }
             .overlay(alignment: .bottomTrailing) {
                 if selected && !editing {
                     RoundedRectangle(cornerRadius: 2).fill(Color.accentColor)
@@ -257,9 +567,20 @@ private struct NotebookPreviewFloatingObject: View {
 
     @ViewBuilder private var content: some View {
         if let kind = block.kind {
-            NotebookPreviewCalculatorHost(kind: kind, editing: editing, onPlaneWorkspace: onPlaneWorkspace)
-                .frame(width: frame.width, height: frame.height)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
+            NotebookPreviewCalculatorHost(
+                objectID: block.id,
+                kind: kind,
+                editing: editing,
+                registry: calculatorRegistry,
+                onPlaneWorkspace: onPlaneWorkspace
+            )
+            .frame(width: frame.width, height: frame.height)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        } else if case .media(let media) = block.object.content, let mediaStore {
+            NotebookPreviewVisualMediaView(resource: media, store: mediaStore)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if let table = block.table {
+            NotebookCSVTableView(table: table, editing: editing && canArrange, commitCell: onTableCellEdit)
         } else if let formula = block.formula {
             if let formulaModel { NotebookPreviewInlineFormula(model: formulaModel) }
             else {
@@ -329,12 +650,14 @@ private struct NotebookPreviewFloatingObject: View {
 
     @ViewBuilder private var arrangeMenu: some View {
         Button("编辑", action: edit)
-        if block.kind == nil && block.formula == nil {
+        if case .text = block.object.content {
             Button("在此框插入公式", systemImage: "function", action: newFormula)
         }
         if let kind = block.kind {
-            Button("打开计算器", systemImage: "arrow.up.left.and.arrow.down.right", action: edit)
+            Button("打开\(kind.title)计算器", systemImage: "arrow.up.left.and.arrow.down.right", action: edit)
         }
+        Divider()
+        Button("删除", systemImage: "trash", role: .destructive, action: onDelete)
     }
 
     private func grip(horizontal: Bool) -> some View {
@@ -351,5 +674,19 @@ private struct NotebookPreviewFloatingObject: View {
         guard canArrange, rect != committed else { return }
         pendingFrame = rect
         place(rect) { pendingFrame = nil }
+    }
+}
+
+/// Softly feathers the outer edge of the centered floating calculator container so it blends smoothly
+/// into the heavily blurred Notebook backdrop underneath.
+private struct NotebookFeatheredEdgeMask: View {
+    let cornerRadius: CGFloat
+    let featherWidth: CGFloat
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            .fill(.white)
+            .padding(featherWidth * 0.5)
+            .blur(radius: featherWidth * 0.45)
     }
 }

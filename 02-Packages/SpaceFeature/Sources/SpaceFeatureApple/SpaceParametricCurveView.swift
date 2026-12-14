@@ -43,6 +43,7 @@ public struct SpaceParametricCurveView: View {
             isEditingFormula: hostBindings?.$isEditingFormula ?? $standaloneIsEditingFormula,
             showsKeyboard: hostBindings?.$showsKeyboard ?? $standaloneShowsKeyboard,
             pointStore: model.pointStore,
+            hasObjects: model.plottedDefinition != nil || !model.spatialPoints.isEmpty,
             isWorking: hostBindings?.isWorking ?? false,
             showsReferenceGeometry: model.showsReferenceGeometry,
             canFramePlot: model.mesh != nil,
@@ -68,7 +69,11 @@ public struct SpaceParametricCurveView: View {
             onAddSpatialPoint: hostBindings?.onAddSpatialPoint ?? {},
             onUndo: hostBindings?.onUndo ?? { try? model.pointStore.undo() },
             onRedo: hostBindings?.onRedo ?? { try? model.pointStore.redo() },
-            onSubmitFormula: model.plot
+            onSubmitFormula: model.plot,
+            onSubmitKeyboardTuple: model.submitKeyboardTuple,
+            stageKeyboardTuple: hostBindings?.stageKeyboardTuple,
+            draftRanges: [model.parameterLowerText, model.parameterUpperText],
+            draftNotation: model.draftTuple
         ) {
             SpaceCurveSceneView(
                 mesh: model.isCurveVisible ? model.mesh : nil,
@@ -95,43 +100,45 @@ public struct SpaceParametricCurveView: View {
             )
             .accessibilityLabel("Interactive three-dimensional parametric curve plot")
         } objectsContent: {
-            SpaceObjectRowView(
-                isVisible: model.isCurveVisible,
-                isSelected: true,
-                color: Color(red: 0.22, green: 0.78, blue: 0.96),
-                visibilityAccessibilityLabel: model.isCurveVisible ? "隐藏曲线" : "显示曲线",
-                components: SpaceCurveCoordinate.allCases.map { coordinate in
-                    let text: String = switch coordinate {
-                    case .x: model.xText
-                    case .y: model.yText
-                    case .z: model.zText
-                    }
-                    return SpaceObjectRowComponent(
-                        id: coordinate.rawValue,
-                        label: "\(coordinate.title) =",
-                        formula: model.formula(for: coordinate),
-                        fallbackText: text,
-                        onTap: {
-                            model.activeCoordinate = coordinate
-                            if let hostBindings {
-                                hostBindings.isEditingFormula = true
-                                hostBindings.showsKeyboard = true
-                            } else {
-                                standaloneIsEditingFormula = true
-                                standaloneShowsKeyboard = true
-                            }
+            if model.plottedDefinition != nil {
+                SpaceObjectRowView(
+                    isVisible: model.isCurveVisible,
+                    isSelected: true,
+                    color: Color(red: 0.22, green: 0.78, blue: 0.96),
+                    visibilityAccessibilityLabel: model.isCurveVisible ? "隐藏曲线" : "显示曲线",
+                    components: SpaceCurveCoordinate.allCases.map { coordinate in
+                        let text: String = switch coordinate {
+                        case .x: model.xText
+                        case .y: model.yText
+                        case .z: model.zText
                         }
-                    )
-                },
-                onToggleVisibility: { model.isCurveVisible.toggle() },
-                onInspect: {
-                    if let hostBindings {
-                        hostBindings.showsInspector = true
-                    } else {
-                        standaloneShowsInspector = true
+                        return SpaceObjectRowComponent(
+                            id: coordinate.rawValue,
+                            label: "\(coordinate.title) =",
+                            formula: model.formula(for: coordinate),
+                            fallbackText: text,
+                            onTap: {
+                                model.activeCoordinate = coordinate
+                                if let hostBindings {
+                                    hostBindings.isEditingFormula = true
+                                    hostBindings.showsKeyboard = true
+                                } else {
+                                    standaloneIsEditingFormula = true
+                                    standaloneShowsKeyboard = true
+                                }
+                            }
+                        )
+                    },
+                    onToggleVisibility: { model.isCurveVisible.toggle() },
+                    onInspect: {
+                        if let hostBindings {
+                            hostBindings.showsInspector = true
+                        } else {
+                            standaloneShowsInspector = true
+                        }
                     }
-                }
-            )
+                )
+            }
 
             SpaceSpatialPointsPanelSection(store: model.pointStore)
         } inspectorContent: {
@@ -208,7 +215,11 @@ public struct SpaceParametricCurveView: View {
             }
         }
         .navigationTitle("Space Curve")
-        .task { model.restoreOrPlot() }
+        .task {
+            let incoming = hostBindings?.takeKeyboardTuple(.parametricCurve)
+            model.restoreOrPlot(plotExisting: incoming == nil)
+            if let incoming { _ = model.submitKeyboardTuple(incoming) }
+        }
     }
 }
 
@@ -220,14 +231,14 @@ private enum SpaceCurveCoordinate: String, CaseIterable, Identifiable {
 
 @MainActor
 @Observable
-private final class SpaceParametricCurveModel {
-    var xText = "cos(t)"
-    var yText = "sin(t)"
-    var zText = "t / 4"
+final class SpaceParametricCurveModel {
+    var xText = ""
+    var yText = ""
+    var zText = ""
     private var xFormula: Formula
     private var yFormula: Formula
     private var zFormula: Formula
-    var activeCoordinate: SpaceCurveCoordinate = .x
+    fileprivate var activeCoordinate: SpaceCurveCoordinate = .x
     var parameterLowerText = "-2 * pi"
     var parameterUpperText = "2 * pi"
     var subdivisions = 400
@@ -236,10 +247,10 @@ private final class SpaceParametricCurveModel {
     var plotBoxMathBounds = SpacePlotBoxMathBounds(xRange: -4...4, yRange: -4...4, zRange: -4...4)
     var parameterText = "0"
     private(set) var mesh: SpaceParametricCurveMesh?
-    private(set) var plottedDefinition: SpaceParametricCurveExpression?
+    private(set) var plottedDefinition: SpaceParametricCurvePlotDefinition?
     private(set) var plottedSubdivisions: Int?
     private(set) var selectedPoint: SpacePoint3D?
-    private(set) var status = "Preparing curve…"
+    private(set) var status = "请输入 (x(t), y(t), z(t)) 参数方程开始绘图"
     private(set) var pointStatus = "Enter t to inspect a point on the plotted curve."
     private(set) var isError = false
     private(set) var pointIsError = false
@@ -254,7 +265,7 @@ private final class SpaceParametricCurveModel {
     }
     var spatialPoints: [GeometrySpatialPoint<UUID>] { pointStore.points }
 
-    func formula(for coordinate: SpaceCurveCoordinate) -> Formula {
+    fileprivate func formula(for coordinate: SpaceCurveCoordinate) -> Formula {
         switch coordinate {
         case .x: xFormula
         case .y: yFormula
@@ -288,10 +299,9 @@ private final class SpaceParametricCurveModel {
 
     init(pointStore: SpaceSpatialPointStore) {
         self.pointStore = pointStore
-        let initial = try! SpaceParametricCurveExpressionParser.parse(x: "cos(t)", y: "sin(t)", z: "t / 4")
-        xFormula = initial.xFormula
-        yFormula = initial.yFormula
-        zFormula = initial.zFormula
+        xFormula = try! Formula(content: [])
+        yFormula = try! Formula(content: [])
+        zFormula = try! Formula(content: [])
     }
 
     isolated deinit {
@@ -329,13 +339,13 @@ private final class SpaceParametricCurveModel {
             switch activeCoordinate {
             case .x:
                 xFormula = newValue
-                if let projection = SpaceFormulaInfixDescription.make(from: newValue) { xText = projection }
+                xText = SpaceParametricCurveNotationProjection.coordinate(newValue) ?? "Formula"
             case .y:
                 yFormula = newValue
-                if let projection = SpaceFormulaInfixDescription.make(from: newValue) { yText = projection }
+                yText = SpaceParametricCurveNotationProjection.coordinate(newValue) ?? "Formula"
             case .z:
                 zFormula = newValue
-                if let projection = SpaceFormulaInfixDescription.make(from: newValue) { zText = projection }
+                zText = SpaceParametricCurveNotationProjection.coordinate(newValue) ?? "Formula"
             }
         }
     }
@@ -345,7 +355,11 @@ private final class SpaceParametricCurveModel {
         let editedDefinition = "(\(xText.trimmingCharacters(in: .whitespacesAndNewlines)), \(yText.trimmingCharacters(in: .whitespacesAndNewlines)), \(zText.trimmingCharacters(in: .whitespacesAndNewlines)))"
         let lower = try? SpaceFormulaRealParser.parseFiniteConstant(parameterLowerText)
         let upper = try? SpaceFormulaRealParser.parseFiniteConstant(parameterUpperText)
-        return plottedDefinition?.sourceText != editedDefinition
+        let formulasChanged = plottedDefinition.map {
+            $0.xFormula.content != xFormula.content || $0.yFormula.content != yFormula.content
+                || $0.zFormula.content != zFormula.content
+        } ?? true
+        return formulasChanged || plottedDefinition?.sourceText != editedDefinition
             || mesh?.parameterRange.lowerBound != lower
             || mesh?.parameterRange.upperBound != upper
             || plottedSubdivisions != subdivisions
@@ -399,6 +413,10 @@ private final class SpaceParametricCurveModel {
             selectedPoint = point
             pointStatus = String(format: "Point at t = %.8g: (%.8g, %.8g, %.8g)", parameter, point.x, point.y, point.z)
             pointIsError = false
+        case .outsideDomain:
+            selectedPoint = nil
+            pointStatus = "t is in a gap between piecewise branches."
+            pointIsError = true
         case .invalidParameter:
             selectedPoint = nil
             pointStatus = "Enter a finite real parameter expression."
@@ -435,14 +453,15 @@ private final class SpaceParametricCurveModel {
         }
     }
 
-    func restoreOrPlot() {
+    func restoreOrPlot(plotExisting: Bool = true) {
         guard let document = pointStore.parametricCurveDocument else {
-            plot(persist: false)
+            status = "请输入 (x(t), y(t), z(t)) 参数方程开始绘图"
+            isError = false
             return
         }
-        guard let x = SpaceFormulaInfixDescription.make(from: document.xFormula),
-              let y = SpaceFormulaInfixDescription.make(from: document.yFormula),
-              let z = SpaceFormulaInfixDescription.make(from: document.zFormula),
+        guard let x = SpaceParametricCurveNotationProjection.coordinate(document.xFormula),
+              let y = SpaceParametricCurveNotationProjection.coordinate(document.yFormula),
+              let z = SpaceParametricCurveNotationProjection.coordinate(document.zFormula),
               let lower = SpaceFormulaInfixDescription.make(from: document.parameterLowerFormula),
               let upper = SpaceFormulaInfixDescription.make(from: document.parameterUpperFormula) else {
             status = "Saved curve formula cannot be displayed by the current Formula editor."
@@ -458,7 +477,40 @@ private final class SpaceParametricCurveModel {
         parameterLowerText = lower
         parameterUpperText = upper
         subdivisions = document.subdivisions
-        plot(persist: false, identity: document.id)
+        if plotExisting { plot(persist: false, identity: document.id) }
+    }
+
+    func draftTuple(replacing formula: Formula) -> Formula? {
+        let coordinates = [
+            activeCoordinate == .x ? formula : xFormula,
+            activeCoordinate == .y ? formula : yFormula,
+            activeCoordinate == .z ? formula : zFormula
+        ]
+        guard coordinates.allSatisfy({ !$0.content.isEmpty }) else { return nil }
+        return try? Formula(content: [.template(FormulaTemplate(kind: .parametric(dimensions: 3),
+            branches: coordinates.enumerated().map { .init(.component($0.offset), content: $0.element.content) }))])
+    }
+
+    func submitKeyboardTuple(_ input: Formula) -> Bool {
+        do {
+            let tuple = try SpaceKeyboardParametricFormula(input)
+            _ = try SpaceParametricCurvePlotDefinition.parse(
+                xFormula: tuple.x, yFormula: tuple.y, zFormula: tuple.z
+            )
+            // Do not replace even one coordinate until all three are admitted.
+            xFormula = tuple.x
+            yFormula = tuple.y
+            zFormula = tuple.z
+            xText = SpaceParametricCurveNotationProjection.coordinate(tuple.x) ?? "Formula"
+            yText = SpaceParametricCurveNotationProjection.coordinate(tuple.y) ?? "Formula"
+            zText = SpaceParametricCurveNotationProjection.coordinate(tuple.z) ?? "Formula"
+            plot()
+            return true
+        } catch {
+            status = String(describing: error)
+            isError = true
+            return false
+        }
     }
 
     func plot() {
@@ -470,7 +522,7 @@ private final class SpaceParametricCurveModel {
         guard let cancellation = requestGate.cancellation(for: requestGeneration) else { return }
         let formulas = (xFormula, yFormula, zFormula)
         let displayComponents = [formulas.0, formulas.1, formulas.2].map {
-            SpaceFormulaInfixDescription.make(from: $0) ?? "Formula"
+            SpaceParametricCurveNotationProjection.coordinate($0) ?? "Formula"
         }
         let displaySource = "(\(displayComponents[0]), \(displayComponents[1]), \(displayComponents[2]))"
         let parameterLower: Double
@@ -492,9 +544,9 @@ private final class SpaceParametricCurveModel {
         }
         let requestedSubdivisions = subdivisions
 
-        let definition: SpaceParametricCurveExpression
+        let definition: SpaceParametricCurvePlotDefinition
         do {
-            definition = try SpaceParametricCurveExpressionParser.parse(
+            definition = try SpaceParametricCurvePlotDefinition.parse(
                 xFormula: formulas.0,
                 yFormula: formulas.1,
                 zFormula: formulas.2,
@@ -544,11 +596,13 @@ private final class SpaceParametricCurveModel {
         isSampling = true
         isError = false
         status = "Sampling \(displaySource)…"
+        let authorStore = pointStore
+        let pending = persist ? authorStore.beginAuthoredPlot() : nil
         Task { [weak self] in
+            defer { if let pending { authorStore.finishAuthoredPlot(pending) } }
             do {
                 let candidate = try await Task.detached(priority: .userInitiated) {
-                    let sampled = try SpaceParametricCurveSampler().sample(
-                        definition,
+                    let sampled = try definition.sample(
                         parameterRange: parameterLower...parameterUpper,
                         subdivisions: requestedSubdivisions,
                         identity: definitionID,
@@ -686,6 +740,7 @@ private final class SpaceParametricCurveModel {
 }
 
 private struct SpaceCurveSceneView: NSViewRepresentable {
+    @Environment(\.spaceFormulaDraftPreview) private var draftPreview
     let mesh: SpaceParametricCurveMesh?
     let viewportPreview: SpaceViewportCurvePreview?
     let selectedPoint: SpacePoint3D?
@@ -745,6 +800,7 @@ private struct SpaceCurveSceneView: NSViewRepresentable {
             onCommit: onSpatialPointMoveCommit,
             onFailure: onSpatialPointMoveFailure
         )
+        view.installFormulaDraftPreview(draftPreview, bounds: plotBoxMathBounds)
         return view
     }
 
@@ -777,6 +833,7 @@ private struct SpaceCurveSceneView: NSViewRepresentable {
             onCommit: onSpatialPointMoveCommit,
             onFailure: onSpatialPointMoveFailure
         )
+        view.installFormulaDraftPreview(draftPreview, bounds: plotBoxMathBounds)
     }
 }
 

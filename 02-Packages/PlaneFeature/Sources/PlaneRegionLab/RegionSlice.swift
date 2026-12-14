@@ -1,4 +1,5 @@
 // RegionSlice.swift
+import Geometry
 import MathSemantics
 
 enum CoordinateSpace: Hashable, Sendable {
@@ -19,6 +20,44 @@ struct Point2D: Hashable, Sendable {
 struct Disk2D: Hashable, Sendable {
     let centerX: ExactNumber, centerY: ExactNumber, radiusSquared: ExactNumber
     let boundary: Boundary, space: CoordinateSpace, source: String
+}
+
+enum GeometryDiskProjectionError: Error, Equatable, Sendable {
+    case notMathSpace, inexactConstruction, radiusOutsideArithmeticBudget
+}
+
+/// A read-only region input from a fixed Geometry content snapshot.
+/// This does not alter the constructed circle or establish a persisted live link.
+struct GeometryDiskProjection<Key: Hashable & Codable & Sendable>: Sendable {
+    let circleID: Key
+    let disk: Disk2D
+
+    init(circleID: Key, geometry: GeometryContent<Key>, boundary: Boundary, space: CoordinateSpace) throws {
+        guard space.isMath else { throw GeometryDiskProjectionError.notMathSpace }
+        let resolved = try geometry.resolvedCircle(circleID)
+        guard let center = resolved.center.exactDefinition, resolved.through.exactDefinition != nil else {
+            throw GeometryDiskProjectionError.inexactConstruction
+        }
+        let squared: ExactNumber
+        switch try geometry.evaluateCircle(circleID).state {
+        case .degenerateZeroRadius:
+            squared = try ExactNumber(numerator: 0)
+        case .regularCircle(.unary(.squareRoot, .number(let radicand))):
+            squared = radicand
+        case .regularCircle(.number(let radius)):
+            guard let exact = Rational(radius), let result = exact.mul(exact)?.exact else {
+                throw GeometryDiskProjectionError.radiusOutsideArithmeticBudget
+            }
+            squared = result
+        case .regularCircle:
+            throw GeometryDiskProjectionError.radiusOutsideArithmeticBudget
+        default:
+            throw GeometryDiskProjectionError.inexactConstruction
+        }
+        self.circleID = resolved.circle.id
+        self.disk = Disk2D(centerX: center.x, centerY: center.y, radiusSquared: squared,
+                           boundary: boundary, space: space, source: resolved.circle.label)
+    }
 }
 
 struct HalfPlane2D: Hashable, Sendable {
@@ -642,6 +681,43 @@ package struct PlaneWorkspaceRegion: Sendable {
             q:Double(scalar.c.n)/Double(scalar.c.d), relation:boundary == .open ? .less : .lessOrEqual)))
     }
 
+    /// Opaque, normalized half-plane input for the exact Geometry preview.
+    /// Keep RegionLab's coordinates and membership model private to this target.
+    package struct GeometryCut: Sendable {
+        fileprivate let wall: HalfPlane2D
+
+        package init?(condition: Condition) {
+            guard case .halfPlaneOnly(let wall) = PlaneWorkspaceRegion.atom(condition) else { return nil }
+            self.wall = wall
+        }
+
+        package init?(affineText: String) {
+            guard let wall = try? RegionLabFormula.parseHalfPlane(affineText, space: PlaneWorkspaceRegion.space)
+            else { return nil }
+            self.wall = wall
+        }
+    }
+
+    /// Derive a preview from the selected geometry circle, without publishing a document object.
+    package static func openGeometryDiskIntersection<Key: Hashable & Codable & Sendable>(
+        circleID: Key, geometry: GeometryContent<Key>, cut: GeometryCut
+    ) -> Self? {
+        guard let disk = try? GeometryDiskProjection(circleID: circleID, geometry: geometry,
+                                                      boundary: .open, space: space).disk else { return nil }
+        return diskIntersection(disk, cut.wall)
+    }
+
+    package var isEmptyDiskIntersection: Bool {
+        if case .diskLine(_, _, .empty) = drawing { return true }
+        return false
+    }
+
+    private static func diskIntersection(_ disk: Disk2D, _ wall: HalfPlane2D) -> Self? {
+        let clip = Region2D.intersection(.disk(disk), .halfPlane(wall)).analyticDiskClip()
+        guard clip != .unknown, clip != .unsupported else { return nil }
+        return Self(drawing: .diskLine(disk, wall, clip))
+    }
+
     package static func resolve(_ condition:Condition)->PlaneWorkspaceRegion? {
         if case let .allOf(children)=condition {
             guard children.count==2,let a=atom(children[0]),let b=atom(children[1]) else { return nil }
@@ -650,9 +726,7 @@ package struct PlaneWorkspaceRegion: Sendable {
                 guard let strip = PlaneAxisStrip(first,second) else { return nil }
                 return Self(drawing:.strip(strip))
             case (.diskOnly(let disk),.halfPlaneOnly(let wall)),(.halfPlaneOnly(let wall),.diskOnly(let disk)):
-                let clip=Region2D.intersection(.disk(disk),.halfPlane(wall)).analyticDiskClip()
-                guard clip != .unknown,clip != .unsupported else { return nil }
-                return Self(drawing:.diskLine(disk,wall,clip))
+                return diskIntersection(disk, wall)
             case (.epigraph,.halfPlaneOnly(let wall)),(.halfPlaneOnly(let wall),.epigraph):
                 guard wall.a.numerator<0,wall.b.numerator==0,wall.c.numerator==0 else { return nil }
                 return Self(drawing:.epigraph)

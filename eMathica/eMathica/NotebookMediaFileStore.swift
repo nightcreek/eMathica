@@ -124,3 +124,75 @@ actor NotebookMediaFileStore: NotebookMediaResourceProvider {
         return (key, version)
     }
 }
+
+/// Read-only preflight for visual attachments in a single immutable workspace snapshot.
+/// This does not certify calculator, linked, or other nonvisual resources for transfer.
+nonisolated enum NotebookVisualAttachmentInventory {
+    struct Source: Hashable, Sendable {
+        let reference: NotebookResourceReference
+        let kind: NotebookMediaKind
+        let access: NotebookResourceAccess
+    }
+
+    struct Use: Hashable, Sendable {
+        let pageID: NotebookPageID
+        let objectID: UUID
+    }
+
+    enum Availability: Equatable, Sendable {
+        case verified(byteCount: Int)
+        case missing
+        case unsupportedProvider
+        case external
+        case unreadable(NotebookMediaResourceDiagnostic)
+        case overByteLimit
+    }
+
+    struct Attachment: Equatable, Sendable {
+        let source: Source
+        let uses: [Use]
+        let availability: Availability
+    }
+
+    static func inspect(_ workspace: NotebookWorkspace, through provider: any NotebookMediaResourceProvider)
+        async throws -> [Attachment] {
+        var ordered: [Source] = []
+        var references: [Source: [Use]] = [:]
+        for page in workspace.pages {
+            for object in page.canvas.objects {
+                try Task.checkCancellation()
+                guard case .media(let media) = object.content,
+                      media.kind == .image || media.kind == .pdf else { continue }
+                let source = Source(reference: media.reference, kind: media.kind, access: media.access)
+                if references[source] == nil { ordered.append(source) }
+                references[source, default: []].append(Use(pageID: page.id, objectID: object.id))
+            }
+        }
+        var attachments: [Attachment] = []
+        for source in ordered {
+            try Task.checkCancellation()
+            let availability: Availability
+            if source.access != .embedded {
+                availability = .external
+            } else {
+                switch await provider.resolve(source.reference, kind: source.kind) {
+                case .found(let bytes):
+                    if bytes.reference != source.reference || bytes.kind != source.kind {
+                        availability = .unreadable(.init(code: "notebook_media_reference_mismatch",
+                            message: "The resolved attachment differs from the requested identity or kind."))
+                    } else if bytes.data.count > NotebookVisualFileImport.maximumBytes {
+                        availability = .overByteLimit
+                    } else {
+                        availability = .verified(byteCount: bytes.data.count)
+                    }
+                case .missing: availability = .missing
+                case .unknown: availability = .unsupportedProvider
+                case .failed(_, let diagnostic): availability = .unreadable(diagnostic)
+                }
+            }
+            try Task.checkCancellation()
+            attachments.append(Attachment(source: source, uses: references[source, default: []], availability: availability))
+        }
+        return attachments
+    }
+}

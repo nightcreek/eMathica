@@ -286,7 +286,8 @@ public struct PlaneRegionTestView: View {
         case let .diskLine(d,w,clip):
             func val(_ v:ExactNumber)->Double { Double(v.numerator)/Double(v.denominator) }
             let radius=sqrt(val(d.radiusSquared))
-            let circle=Path(ellipseIn:p.rect(-radius,-radius,radius,radius))
+            let cx=val(d.centerX),cy=val(d.centerY)
+            let circle=Path(ellipseIn:p.rect(cx-radius,cy-radius,cx+radius,cy+radius))
             let a=val(w.a),b=val(w.b),c=val(w.c)
             let corners=[(p.xmin,p.ymin),(p.xmax,p.ymin),(p.xmax,p.ymax),(p.xmin,p.ymax)]
             func s(_ v:(Double,Double))->Double { a*v.0+b*v.1-c }
@@ -299,7 +300,7 @@ public struct PlaneRegionTestView: View {
                     cuts.append(q)
                 }
             }
-            var wall=Path(), result=Picture()
+            var wall=Path(), result=Picture(dashed: true)
             if let first=cuts.first,let last=cuts.last,first != last { wall.move(to:first);wall.addLine(to:last) }
             if d.boundary == .closed { result.solidReferences.addPath(circle) }
             else { result.references.addPath(circle) }
@@ -314,11 +315,13 @@ public struct PlaneRegionTestView: View {
                 // intersecting the ellipse and a viewport path can drop a side at
                 // contact with the ellipse's cubic-segment joins.
                 let axis=atan2(b,a)+Double.pi
-                let half=acos(min(1,max(-1,-c/(radius*hypot(a,b)))))
-                let n=min(512,max(24,Int(ceil(radius*p.scale*half/3))))
+                let centeredThreshold = c - a*cx - b*cy
+                let half=acos(min(1,max(-1,-centeredThreshold/(radius*hypot(a,b)))))
+                let effort = ceil(radius*max(p.scale,p.scaleY)*half/3)
+                let n = Int(min(512,max(24,effort)))
                 result.fill=polygon((0...n).map { i in
                     let phi=axis-half+(2*half*Double(i)/Double(n))
-                    return p.point(radius*cos(phi),radius*sin(phi))
+                    return p.point(cx+radius*cos(phi),cy+radius*sin(phi))
                 })
             case .unknown,.unsupported: break
             }
@@ -456,17 +459,34 @@ package struct PlaneWorkspaceRegionOverlay: View {
     package init(layers:[(PlaneWorkspaceRegion,Color)],x:ClosedRange<Double>,y:ClosedRange<Double>) {
         self.layers=layers;self.x=x;self.y=y
     }
+    package static func draw(
+        _ region: PlaneWorkspaceRegion, tint: Color, context: GraphicsContext,
+        size: CGSize, x: ClosedRange<Double>, y: ClosedRange<Double>
+    ) {
+        draw(region, tint: tint, context: context,
+             projection: PlaneRegionTestView.Projection(size: size, x: x, y: y))
+    }
+
+    private static func draw(
+        _ region: PlaneWorkspaceRegion, tint: Color, context: GraphicsContext,
+        projection: PlaneRegionTestView.Projection
+    ) {
+        let picture = PlaneRegionTestView.formulaProjection(projection, region.drawing)
+        context.fill(picture.fill, with: .color(tint.opacity(0.22)))
+        context.stroke(picture.references, with: .color(tint),
+                       style: .init(lineWidth: 1, dash: picture.dashed ? [5,4] : []))
+        context.stroke(picture.solidReferences, with: .color(tint), lineWidth: 1)
+        for point in picture.points {
+            context.fill(Path(ellipseIn: CGRect(x: point.x-3, y: point.y-3, width: 6, height: 6)),
+                         with: .color(tint))
+        }
+    }
+
     package var body: some View {
         Canvas { context,size in
             let p=PlaneRegionTestView.Projection(size:size,x:x,y:y)
             for (region,color) in layers {
-                let picture=PlaneRegionTestView.formulaProjection(p,region.drawing)
-                context.fill(picture.fill,with:.color(color.opacity(0.22)))
-                context.stroke(picture.references,with:.color(color),style:.init(lineWidth:1,dash:picture.dashed ? [5,4]:[]))
-                context.stroke(picture.solidReferences,with:.color(color),lineWidth:1)
-                for q in picture.points {
-                    context.fill(Path(ellipseIn:CGRect(x:q.x-3,y:q.y-3,width:6,height:6)),with:.color(color))
-                }
+                Self.draw(region, tint: color, context: context, projection: p)
             }
         }.clipped().allowsHitTesting(false).accessibilityHidden(true)
     }

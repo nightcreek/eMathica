@@ -1,14 +1,82 @@
 #if canImport(SwiftUI) && canImport(AppKit)
+import DocumentModel
+import Foundation
+import Formula
+import SpaceFeature
 import SwiftUI
+
+public enum SpaceEmbeddedCaptureError: Error, Equatable, Sendable {
+    case plotInProgress
+}
+
+/// Calculator-owned content transported by a containing document.
+public struct SpaceEmbeddedWorkspaceSnapshot: Sendable {
+    public let document: DocumentSnapshot<[DocumentPartitionPayload]>
+    public let mode: SpaceWorkspaceMode
+
+    public init(document: DocumentSnapshot<[DocumentPartitionPayload]>, mode: SpaceWorkspaceMode) {
+        self.document = document
+        self.mode = mode
+    }
+}
+
+/// The current Space document and selected mode, owned independently of any mounted view.
+@MainActor
+@Observable
+public final class SpaceWorkspaceSession {
+    let pointStore = SpaceSpatialPointStore()
+    public var mode: SpaceWorkspaceMode = .explicitSurface
+    private var keyboardTuple: (mode: SpaceWorkspaceMode, formula: Formula)?
+
+    public init() {}
+
+    public init(embeddedSnapshot: SpaceEmbeddedWorkspaceSnapshot) throws {
+        try pointStore.installEmbeddedArchive(embeddedSnapshot.document)
+        mode = embeddedSnapshot.mode
+    }
+
+    /// Detect a tuple's semantic parameter scope before changing mode. Constants preserve
+    /// the current parametric view; when no mode is selected they default to a curve.
+    nonisolated static func keyboardTupleMode(_ formula: Formula, current: SpaceWorkspaceMode) -> SpaceWorkspaceMode? {
+        guard let tuple = try? SpaceKeyboardParametricFormula(formula) else { return nil }
+        let isCurve = (try? SpaceParametricCurvePlotDefinition.parse(
+            xFormula: tuple.x, yFormula: tuple.y, zFormula: tuple.z
+        )) != nil
+        let isSurface = (try? SpaceParametricSurfacePlotDefinition.parse(
+            xFormula: tuple.x, yFormula: tuple.y, zFormula: tuple.z
+        )) != nil
+        if isSurface && (!isCurve || current == .parametricSurface) { return .parametricSurface }
+        return isCurve ? .parametricCurve : nil
+    }
+
+    func stageKeyboardTuple(_ formula: Formula, for target: SpaceWorkspaceMode) -> Bool {
+        guard Self.keyboardTupleMode(formula, current: mode) == target, target != mode else { return false }
+        keyboardTuple = (target, formula)
+        mode = target
+        return true
+    }
+
+    func takeKeyboardTuple(for target: SpaceWorkspaceMode) -> Formula? {
+        guard mode == target, let keyboardTuple, keyboardTuple.mode == target else { return nil }
+        self.keyboardTuple = nil
+        return keyboardTuple.formula
+    }
+
+    /// Excludes transient UI and sampled meshes; does not save or rebind any file.
+    public func captureEmbeddedSnapshot() throws -> SpaceEmbeddedWorkspaceSnapshot {
+        guard keyboardTuple == nil else { throw SpaceEmbeddedCaptureError.plotInProgress }
+        return .init(document: try pointStore.captureEmbeddedArchive(), mode: mode)
+    }
+}
 
 /// Unified Plane-style workspace entry for Space. Platform dialogs and file access are supplied by the App host.
 public struct SpaceFeatureHomeView: View {
-    @State private var pointStore = SpaceSpatialPointStore()
-    @State private var mode: SpaceWorkspaceMode = .explicitSurface
+    @State private var session: SpaceWorkspaceSession
+    private var pointStore: SpaceSpatialPointStore { session.pointStore }
     @State private var showsObjects = true
     @State private var showsInspector = false
     @State private var isEditingFormula = false
-    @State private var showsKeyboard = true
+    @State private var showsKeyboard = false
     @State private var isWorking = false
     @State private var isShowingAddPointSheet = false
     @State private var message: String?
@@ -17,11 +85,19 @@ public struct SpaceFeatureHomeView: View {
 
     public init(host: any SpaceDocumentHost) {
         self.host = host
+        _session = State(initialValue: SpaceWorkspaceSession())
+    }
+
+    public init(host: any SpaceDocumentHost, session: SpaceWorkspaceSession) {
+        self.host = host
+        _session = State(initialValue: session)
     }
 
     public var body: some View {
+        @Bindable var session = session
+        let mode = session.mode
         let bindings = SpaceWorkspaceHostBindings(
-            mode: $mode,
+            mode: $session.mode,
             showsObjects: $showsObjects,
             showsInspector: $showsInspector,
             isEditingFormula: $isEditingFormula,
@@ -32,7 +108,9 @@ public struct SpaceFeatureHomeView: View {
             onSaveAs: { save(asNew: true) },
             onAddSpatialPoint: { isShowingAddPointSheet = true },
             onUndo: undo,
-            onRedo: redo
+            onRedo: redo,
+            stageKeyboardTuple: session.stageKeyboardTuple,
+            takeKeyboardTuple: session.takeKeyboardTuple
         )
 
         Group {

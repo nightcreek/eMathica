@@ -1,5 +1,38 @@
 import SwiftUI
 
+private struct CalculatorHidesChromeKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private struct CalculatorHidesBottomBarKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private struct CalculatorUsesExternalKeyboardKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+public extension EnvironmentValues {
+    /// When `true`, hides the calculator's top toolbar, objects panel, and inspector panel.
+    var calculatorHidesChrome: Bool {
+        get { self[CalculatorHidesChromeKey.self] }
+        set { self[CalculatorHidesChromeKey.self] = newValue }
+    }
+
+    /// When `true`, hides the calculator's bottom input bar / keyboard overlay.
+    var calculatorHidesBottomBar: Bool {
+        get { self[CalculatorHidesBottomBarKey.self] }
+        set { self[CalculatorHidesBottomBarKey.self] = newValue }
+    }
+
+    /// When `true`, suppresses the calculator's internal virtual math keyboard so a host (e.g. Notebook)
+    /// can present a single shared outer keyboard instead.
+    var calculatorUsesExternalKeyboard: Bool {
+        get { self[CalculatorUsesExternalKeyboardKey.self] }
+        set { self[CalculatorUsesExternalKeyboardKey.self] = newValue }
+    }
+}
+
 /// Shared full-bleed calculator workspace layout:
 /// - full-bleed canvas
 /// - floating top toolbar
@@ -13,6 +46,8 @@ public struct CalculatorWorkspaceShell<
     InspectorContent: View,
     BottomBarContent: View
 >: View {
+    @Environment(\.calculatorHidesChrome) private var hidesChrome
+    @Environment(\.calculatorHidesBottomBar) private var hidesBottomBar
     let showsObjects: Bool
     let showsInspector: Bool
     let objectsWidth: CGFloat
@@ -59,10 +94,13 @@ public struct CalculatorWorkspaceShell<
     }
 
     public var body: some View {
+        let effectiveShowsObjects = showsObjects && !hidesChrome
+        let effectiveShowsInspector = showsInspector && !hidesChrome
+
         canvas
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .topLeading) {
-                if showsObjects {
+                if effectiveShowsObjects {
                     GlassBed(
                         configuration: .popup,
                         shape: RoundedRectangle(cornerRadius: 22, style: .continuous),
@@ -81,9 +119,9 @@ public struct CalculatorWorkspaceShell<
                     .accessibilityIdentifier(objectsAccessibilityIdentifier)
                 }
             }
-            .animation(.spring(response: 0.34, dampingFraction: 0.86), value: showsObjects)
+            .animation(.spring(response: 0.34, dampingFraction: 0.86), value: effectiveShowsObjects)
             .overlay(alignment: .topTrailing) {
-                if showsInspector {
+                if effectiveShowsInspector {
                     GlassBed(
                         configuration: .popup,
                         shape: RoundedRectangle(cornerRadius: 22, style: .continuous),
@@ -102,14 +140,20 @@ public struct CalculatorWorkspaceShell<
                     .accessibilityIdentifier(inspectorAccessibilityIdentifier)
                 }
             }
-            .animation(.spring(response: 0.34, dampingFraction: 0.86), value: showsInspector)
+            .animation(.spring(response: 0.34, dampingFraction: 0.86), value: effectiveShowsInspector)
             .overlay(alignment: .top) {
-                toolbar
-                    .padding(.horizontal, 12)
-                    .padding(.top, 12)
+                if !hidesChrome {
+                    toolbar
+                        .padding(.horizontal, 12)
+                        .padding(.top, 12)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
             }
+            .animation(.spring(response: 0.30, dampingFraction: 0.88), value: hidesChrome)
             .overlay(alignment: .bottom) {
-                bottomBar
+                if !hidesBottomBar {
+                    bottomBar
+                }
             }
     }
 }

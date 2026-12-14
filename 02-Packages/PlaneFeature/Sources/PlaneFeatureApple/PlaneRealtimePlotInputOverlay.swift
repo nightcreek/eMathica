@@ -20,14 +20,21 @@ struct PlaneRealtimePlotInputOverlay: View {
     var panelMaterialStrength: Double = 0.28
     var formulaPreviewMaterialStrength: Double = 0.28
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.calculatorUsesExternalKeyboard) private var usesExternalKeyboard
+
     private let maximumKeyboardWidth: CGFloat = 1_120
     private let maximumKeyboardHeight: CGFloat = 330
+
+    private var keyboardAnimation: Animation? {
+        reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.88)
+    }
 
     var body: some View {
         GeometryReader { geometry in
             let renderedWidth = max(1, min(maximumKeyboardWidth, geometry.size.width - 32))
             let committedLayout = showsCommittedFormulaPreview
-                ? model.committedLayout(for: model.activeAuthoringComponent)
+                ? model.committedWorkspaceDisplayLayout()
                 : nil
             let plan = (workspaceIdlePreview ? committedLayout?.plan : model.frame.formula?.plan)?.bounds.size
             let planWidth = max(1, CGFloat(plan?.width ?? 0))
@@ -45,13 +52,25 @@ struct PlaneRealtimePlotInputOverlay: View {
                 110,
                 min(maximumKeyboardHeight, geometry.size.height - previewHeight - verticalSpacing - 32)
             )
-            let compositionHeight = previewHeight + availableKeyboardHeight + verticalSpacing
 
-            Group {
-                if showsKeyboard {
-                    keyboard(previewHeight: previewHeight, formulaContentHeight: formulaContentHeight)
-                        .frame(width: renderedWidth, height: compositionHeight, alignment: .bottom)
-                } else {
+            // The board hugs the bottom of its allotted frame; the unused space above it
+            // is not part of the keyboard. Anchor the preview to its visible top edge.
+            let keyboardMetrics = MathKeyboardView.boardMetrics(
+                in: CGSize(width: renderedWidth, height: availableKeyboardHeight)
+            )
+            let showsInternalKeyboard = !workspaceIdlePreview && !usesExternalKeyboard && showsKeyboard
+
+            ZStack(alignment: .bottom) {
+                if !workspaceIdlePreview && !usesExternalKeyboard {
+                    keyboard()
+                        .frame(width: renderedWidth, height: availableKeyboardHeight, alignment: .bottom)
+                        .offset(y: showsInternalKeyboard ? 0 : availableKeyboardHeight + 36)
+                        .opacity(showsInternalKeyboard ? 1 : 0)
+                        .allowsHitTesting(showsInternalKeyboard)
+                        .accessibilityHidden(!showsInternalKeyboard)
+                }
+
+                Group {
                     if workspaceIdlePreview {
                         Button(action: onActivateIdlePreview) {
                             formulaPreview(formulaContentHeight: formulaContentHeight)
@@ -66,24 +85,22 @@ struct PlaneRealtimePlotInputOverlay: View {
                             .frame(width: renderedWidth, height: previewHeight)
                     }
                 }
+                .offset(y: showsInternalKeyboard ? -(keyboardMetrics.height + keyboardMetrics.keyGap) : 0)
             }
+            .animation(keyboardAnimation, value: showsInternalKeyboard)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             .padding(.horizontal, 16)
             .padding(.bottom, 16)
         }
     }
 
-    private func keyboard(previewHeight: CGFloat, formulaContentHeight: CGFloat) -> MathKeyboardView {
+    private func keyboard() -> MathKeyboardView {
         let cancel: (() -> Void)?
         if workspaceEditing { cancel = { model.cancelWorkspaceDraft() } }
         else { cancel = nil }
         return MathKeyboardView(
             panelMaterialStrength: panelMaterialStrength,
-            topAccessory: AnyView(
-                formulaPreview(formulaContentHeight: formulaContentHeight)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            ),
-            topAccessoryHeight: previewHeight,
+            topAccessory: nil,
             handedness: keyboardHandedness,
             onCancelEditing: cancel,
             onIntent: model.receiveKeyboardIntent
@@ -109,94 +126,45 @@ struct PlaneRealtimePlotInputOverlay: View {
         )
     }
 
+    @ViewBuilder
     private func formulaPreview(formulaContentHeight: CGFloat) -> some View {
-        FormulaPreviewGlass(
-            materialStrength: formulaPreviewMaterialStrength
-        ) {
-            VStack(spacing: 0) {
+        if workspaceIdlePreview || workspaceEditing {
+            WorkspaceFormulaPreviewPanel(
+                materialStrength: formulaPreviewMaterialStrength, contentHeight: formulaContentHeight,
+                editing: workspaceEditing, showsKeyboard: showsKeyboard, identifierPrefix: "plane-preview",
+                onToggleKeyboard: usesExternalKeyboard ? nil : onToggleKeyboard,
+                onCancel: model.cancelWorkspaceDraft,
+                onConfirm: { _ = model.commitWorkspaceDraft(queueIfSampling: true) }
+            ) {
+                EmptyView()
+            } formulaContent: {
                 if workspaceIdlePreview {
-                    Group {
-                        if showsCommittedFormulaPreview,
-                           let layout = model.committedLayout(for: model.activeAuthoringComponent) {
-                            CommittedFormulaPreview(layout: layout)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: formulaContentHeight)
-                                .padding(.horizontal, 10)
+                    if showsCommittedFormulaPreview,
+                       let layout = model.committedWorkspaceDisplayLayout() {
+                        if let suffix = model.committedParametricRangeSuffix {
+                            PlaneParametricEquationDisplay(layout: layout, suffix: suffix, suffixSize: 14, maxScale: 1)
+                                .padding(.leading, 10)
                         } else {
-                            Color.clear
-                                .accessibilityHidden(true)
+                            CommittedFormulaPreview(layout: layout)
                         }
+                    } else {
+                        Color.clear.accessibilityHidden(true)
                     }
-                    // Keep the glass surface sized and tappable after a canvas tap clears the formula.
-                    .frame(maxWidth: .infinity)
-                    .frame(height: formulaContentHeight + 52)
-                } else if workspaceEditing {
-                    HStack(spacing: 8) {
-                        Spacer(minLength: 0)
-                        GlassControl(
-                            variant: .regular,
-                            shape: .circle,
-                            outlineOpacity: 0.20,
-                            contentInsets: EdgeInsets(),
-                            action: onToggleKeyboard
-                        ) {
-                            Image(systemName: showsKeyboard ? "keyboard.chevron.compact.down" : "keyboard")
-                                .frame(width: 44, height: 44)
-                                .contentShape(Circle())
-                            .help(showsKeyboard ? "收起键盘" : "打开键盘")
-                            .accessibilityLabel(showsKeyboard ? "收起键盘" : "打开键盘")
-                            .accessibilityIdentifier("plane-preview-keyboard-toggle")
-                        }
-
-                        GlassControl(
-                            variant: .regular,
-                            shape: .circle,
-                            outlineOpacity: 0.20,
-                            contentInsets: EdgeInsets(),
-                            action: model.cancelWorkspaceDraft
-                        ) {
-                            Image(systemName: "xmark")
-                                .frame(width: 44, height: 44)
-                                .contentShape(Circle())
-                            .help("取消编辑")
-                            .accessibilityLabel("取消编辑")
-                            .accessibilityIdentifier("plane-preview-cancel")
-                        }
-
-                        GlassControl(
-                            variant: .regular,
-                            shape: .circle,
-                            outlineOpacity: 0.20,
-                            contentInsets: EdgeInsets(),
-                            action: {
-                                _ = model.commitWorkspaceDraft(queueIfSampling: true)
-                            }
-                        ) {
-                            Image(systemName: "checkmark")
-                                .frame(width: 44, height: 44)
-                                .contentShape(Circle())
-                            .help("确认编辑")
-                            .accessibilityLabel("确认编辑")
-                            .accessibilityIdentifier("plane-preview-confirm")
-                        }
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.top, 10)
                 } else {
-                    authoringControls
+                    formulaSurface()
                 }
-                if workspaceIdlePreview {
-                    EmptyView()
-                } else {
+            }
+        } else {
+            FormulaPreviewGlass(materialStrength: formulaPreviewMaterialStrength) {
+                VStack(spacing: 0) {
+                    authoringControls
                     formulaSurface()
                         .frame(maxWidth: .infinity)
                         .frame(height: formulaContentHeight)
                         .padding(.horizontal, 10)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            // The preview is a persistent workspace component. Expand its glass surface to
-            // the frame supplied by the bottom overlay even when its formula content is empty.
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
@@ -272,6 +240,43 @@ struct PlaneRealtimePlotInputOverlay: View {
         Button(title) { model.selectCurveAuthoringComponent(component) }
             .buttonStyle(.bordered)
             .tint(model.activeAuthoringComponent == component ? .accentColor : .secondary)
+    }
+}
+
+/// The formula canvas takes only its ink width, so the domain follows the brace
+/// instead of being pushed to the opposite edge of a wide preview.
+struct PlaneParametricEquationDisplay: View {
+    let layout: CoreTextFormulaLayout
+    let suffix: String?
+    var suffixSize: CGFloat = 11
+    var maxScale: CGFloat = 0.88
+
+    var body: some View {
+        GeometryReader { space in
+            let metric = layout.plan.bounds.size
+            let scale = min(maxScale, max(1, space.size.height - 4) / max(1, CGFloat(metric.height)))
+            let available = suffix == nil ? space.size.width : space.size.width * 0.70
+            let ink = min(max(1, available), max(1, CGFloat(metric.width) * scale))
+            HStack(spacing: 2) {
+                PlaneCommittedFormula(layout: layout, maxScale: maxScale)
+                    .frame(width: ink, height: space.size.height)
+                if let suffix { PlaneParametricRangeSuffix(text: suffix, size: suffixSize) }
+                Spacer(minLength: 0)
+            }
+        }
+    }
+}
+
+struct PlaneParametricRangeSuffix: View {
+    let text: String
+    var size: CGFloat = 11
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: size, design: .serif))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
     }
 }
 

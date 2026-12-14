@@ -6,6 +6,42 @@ import Testing
 
 @MainActor
 struct WorkspaceRegionSurfaceTests {
+    @Test func translatedDiskClipDrawsTheCorrectWorldSide() throws {
+        guard #available(macOS 14,*) else { return }
+        let space = CoordinateSpace.math("plane")
+        func e(_ n: Int64) throws -> ExactNumber { try ExactNumber(numerator: n) }
+        let disk = Disk2D(centerX: try e(2), centerY: try e(1), radiusSquared: try e(4),
+                          boundary: .open, space: space, source: "translated")
+        let wall = HalfPlane2D(a: try e(1), b: try e(0), c: try e(2),
+                               boundary: .closed, space: space, source: "x≤2")
+        let clip = Region2D.intersection(.disk(disk), .halfPlane(wall)).analyticDiskClip()
+        let p = PlaneRegionTestView.Projection(size: CGSize(width:800,height:400), x:-5...5, y:-4...4)
+        let picture = PlaneRegionTestView.formulaProjection(p, .diskLine(disk,wall,clip))
+        #expect(picture.fill.contains(p.point(1,1)))
+        #expect(!picture.fill.contains(p.point(3,1)))
+        #expect(!picture.fill.contains(p.point(-1,0)))
+        #expect(!picture.references.isEmpty && picture.dashed)
+        #expect(!picture.solidReferences.isEmpty)
+    }
+
+    @Test func obliqueCutDrawsTheCorrectHalfOfATranslatedDisk() throws {
+        guard #available(macOS 14,*) else { return }
+        let space = CoordinateSpace.math("plane")
+        func e(_ n: Int64) throws -> ExactNumber { try ExactNumber(numerator: n) }
+        let disk = Disk2D(centerX: try e(2), centerY: try e(1), radiusSquared: try e(4),
+                          boundary: .open, space: space, source: "translated")
+        let wall = try RegionLabFormula.parseHalfPlane("x+y≥3", space: space)
+        let clip = Region2D.intersection(.disk(disk), .halfPlane(wall)).analyticDiskClip()
+        let p = PlaneRegionTestView.Projection(size: CGSize(width:820,height:480), x:-4...6, y:-5...5)
+        let picture = PlaneRegionTestView.formulaProjection(p, .diskLine(disk,wall,clip))
+        #expect(picture.fill.contains(p.point(2,2)))
+        #expect(picture.fill.contains(p.point(3,1)))
+        #expect(!picture.fill.contains(p.point(2,0)))
+        #expect(!picture.fill.contains(p.point(1,1)))
+        #expect(!picture.fill.contains(p.point(5,2)))
+        #expect(!picture.solidReferences.isEmpty && !picture.references.isEmpty)
+    }
+
     @Test func squaredSumRecognizesOnlyProvedRealDegeneracies() throws {
         guard #available(macOS 14,*) else { return }
         let (sx,dx) = try SymbolScope().addingDeclaration(named:"x")

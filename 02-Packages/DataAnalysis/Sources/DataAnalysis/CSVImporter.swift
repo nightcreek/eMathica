@@ -44,13 +44,29 @@ public enum CSVImportError: Error, Equatable, Sendable {
 }
 
 public enum CSVImporter {
+    /// Explicit field separator; quote and line-ending rules are the same for both.
+    public enum Delimiter: Sendable {
+        case comma, tab
+
+        fileprivate var byte: UInt8 {
+            switch self {
+            case .comma: 44
+            case .tab: 9
+            }
+        }
+    }
+
     /// Parses a small display sample while validating the same CSV structure used by import.
     public static func preview(_ data: Data) throws -> CSVImportPreview {
+        try preview(data, delimiter: .comma)
+    }
+
+    public static func preview(_ data: Data, delimiter: Delimiter) throws -> CSVImportPreview {
         var header: [String]?
         var sampleRows: [[String]] = []
         var totalRowCount = 0
         var validationError: CSVImportError?
-        try parseRecords(data) { record in
+        try parseRecords(data, separator: delimiter.byte) { record in
             guard let currentHeader = header else {
                 do {
                     try Self.validateHeader(record)
@@ -80,11 +96,17 @@ public enum CSVImporter {
     }
 
     public static func importTable(_ data: Data, options: CSVImportOptions) throws -> DataTable {
+        try importTable(data, options: options, delimiter: .comma)
+    }
+
+    public static func importTable(
+        _ data: Data, options: CSVImportOptions, delimiter: Delimiter
+    ) throws -> DataTable {
         var header: [String]?
         var cellsByColumn: [[TableCell]] = []
         var rowCount = 0
         var validationError: CSVImportError?
-        try parseRecords(data) { row in
+        try parseRecords(data, separator: delimiter.byte) { row in
             guard let currentHeader = header else {
                 do {
                     try Self.validateHeader(row)
@@ -174,21 +196,21 @@ public enum CSVImporter {
         }
     }
 
-    private static func parseRecords(_ data: Data, onRecord: ([String]) -> Void) throws {
+    private static func parseRecords(_ data: Data, separator: UInt8, onRecord: ([String]) -> Void) throws {
         guard let text = String(data: data, encoding: .utf8) else { throw CSVImportError.invalidUTF8 }
         if let _ = try text.utf8.withContiguousStorageIfAvailable({ bytes in
-            try parseRecords(bytes, onRecord: onRecord)
+            try parseRecords(bytes, separator: separator, onRecord: onRecord)
         }) {
             return
         }
         let fallback = Array(text.utf8)
         try fallback.withUnsafeBufferPointer { bytes in
-            try parseRecords(bytes, onRecord: onRecord)
+            try parseRecords(bytes, separator: separator, onRecord: onRecord)
         }
     }
 
     private static func parseRecords(
-        _ bytes: UnsafeBufferPointer<UInt8>, onRecord: ([String]) -> Void
+        _ bytes: UnsafeBufferPointer<UInt8>, separator: UInt8, onRecord: ([String]) -> Void
     ) throws {
         let bomLength = bytes.count >= 3
             && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0
@@ -224,7 +246,7 @@ public enum CSVImporter {
                     field.append(character)
                 }
             } else if afterQuote {
-                if character == 44 {
+                if character == separator {
                     finishField()
                 } else if character == 10 {
                     finishRecord()
@@ -234,7 +256,7 @@ public enum CSVImporter {
                 } else {
                     throw CSVImportError.malformedQuoting(atByte: index - bomLength)
                 }
-            } else if character == 44 {
+            } else if character == separator {
                 finishField()
             } else if character == 10 {
                 finishRecord()

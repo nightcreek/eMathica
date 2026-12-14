@@ -1,3 +1,4 @@
+import DocumentModel
 #if os(macOS)
 import CoreGraphics
 import CoreText

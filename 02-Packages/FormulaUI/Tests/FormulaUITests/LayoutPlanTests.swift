@@ -304,6 +304,16 @@ struct LayoutPlanTests {
         #expect(try abs(branchCenterY(.caseValue(0), in: piecewiseFormula, plan: piecewise)
             - branchCenterY(.caseCondition(0), in: piecewiseFormula, plan: piecewise)) < 1)
 
+        let commas = piecewise.fragments.filter { $0.shapedRun?.text == "," }
+            .sorted { $0.glyphOrigin.y < $1.glyphOrigin.y }
+        #expect(commas.count == 2)
+        for (row, comma) in commas.enumerated() {
+            let base = try #require(piecewise.structureRegions.first { $0.path == [.item(0), .templateBranch(.caseValue(row))] })
+            let rule = try #require(piecewise.structureRegions.first { $0.path == [.item(0), .templateBranch(.caseCondition(row))] })
+            #expect(base.bounds.midX < comma.bounds.midX && comma.bounds.midX < rule.bounds.midX)
+        }
+        #expect(piecewise.caretStops.map(\.position) == piecewiseFormula.logicalPositions())
+
         let (limitFormula, limit) = try plan(.limit)
         #expect(try branchCenterY(.variable, in: limitFormula, plan: limit)
             > branchCenterY(.body, in: limitFormula, plan: limit))

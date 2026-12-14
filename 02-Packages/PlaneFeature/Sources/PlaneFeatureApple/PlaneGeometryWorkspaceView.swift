@@ -2,13 +2,99 @@
 import CanvasApple
 import CanvasCore
 import DocumentModel
+import Foundation
 import Geometry
 import MathSemantics
 import PlaneFeature
+import PlaneRegionLab
 import SwiftUI
 
 private enum PlaneGeometryCoordinateInputError: Error {
     case invalidFormat
+}
+
+/// Plane-side native text input; not a Formula expression or a new Geometry definition.
+struct PlaneGeometryCircleCommand {
+    let center: GeometryPointDefinition
+    let through: GeometryPointDefinition
+
+    private static let pattern = try! NSRegularExpression(
+        pattern: #"\A(?:圆|[Cc][Ii][Rr][Cc][Ll][Ee])[ \t]*[（(][ \t]*[（(][ \t]*([+-]?[0-9]+(?:/[+-]?[0-9]+)?)[ \t]*[，,][ \t]*([+-]?[0-9]+(?:/[+-]?[0-9]+)?)[ \t]*[）)][ \t]*[，,][ \t]*[（(][ \t]*([+-]?[0-9]+(?:/[+-]?[0-9]+)?)[ \t]*[，,][ \t]*([+-]?[0-9]+(?:/[+-]?[0-9]+)?)[ \t]*[）)][ \t]*[）)]\z"#
+    )
+
+    init(_ input: String) throws {
+        // Bound work before matching user input and parse all four coordinates before touching the document.
+        guard input.utf8.count <= 256 else { throw PlaneGeometryCoordinateInputError.invalidFormat }
+        let source = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let match = Self.pattern.firstMatch(in: source, range: NSRange(source.startIndex..., in: source)) else {
+            throw PlaneGeometryCoordinateInputError.invalidFormat
+        }
+        func coordinate(_ index: Int) throws -> ExactNumber {
+            guard let range = Range(match.range(at: index), in: source) else {
+                throw PlaneGeometryCoordinateInputError.invalidFormat
+            }
+            return try Self.parseExactCoordinate(String(source[range]))
+        }
+        center = .exact(FreePointDefinition(x: try coordinate(1), y: try coordinate(2)))
+        through = .exact(FreePointDefinition(x: try coordinate(3), y: try coordinate(4)))
+    }
+
+    static func parseExactCoordinate(_ text: String) throws -> ExactNumber {
+        let parts = text.split(separator: "/", omittingEmptySubsequences: false)
+        if parts.count == 1, let numerator = Int64(parts[0]) {
+            return try ExactNumber(numerator: numerator)
+        }
+        if parts.count == 2, let numerator = Int64(parts[0]), let denominator = Int64(parts[1]) {
+            return try ExactNumber(numerator: numerator, denominator: denominator)
+        }
+        throw PlaneGeometryCoordinateInputError.invalidFormat
+    }
+}
+
+/// The existing Geometry text field also accepts a bounded axis inequality for a preview.
+struct PlaneGeometryAxisCutCommand {
+    let condition: Condition
+
+    private static let pattern = try! NSRegularExpression(
+        pattern: #"\A([xy])[ \t]*(<=|>=|≤|≥|<|>)[ \t]*([+-]?[0-9]+(?:/[+-]?[0-9]+)?)\z"#
+    )
+
+    init(_ text: String) throws {
+        guard text.utf8.count <= 256 else { throw PlaneGeometryCoordinateInputError.invalidFormat }
+        let source = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let match = Self.pattern.firstMatch(in: source, range: NSRange(source.startIndex..., in: source)),
+              let axisRange = Range(match.range(at: 1), in: source),
+              let signRange = Range(match.range(at: 2), in: source),
+              let valueRange = Range(match.range(at: 3), in: source) else {
+            throw PlaneGeometryCoordinateInputError.invalidFormat
+        }
+        let (scope, axis) = try SymbolScope().addingDeclaration(named: String(source[axisRange]))
+        let variable = Expr.symbol(try scope.symbol(for: axis))
+        let value = Expr.number(try PlaneGeometryCircleCommand.parseExactCoordinate(String(source[valueRange])))
+        switch source[signRange] {
+        case "<": condition = .comparison(.lessThan, variable, value)
+        case "<=", "≤": condition = .comparison(.lessThanOrEqual, variable, value)
+        case ">": condition = .comparison(.greaterThan, variable, value)
+        case ">=", "≥": condition = .comparison(.greaterThanOrEqual, variable, value)
+        default: throw PlaneGeometryCoordinateInputError.invalidFormat
+        }
+    }
+}
+
+struct PlaneGeometryHalfPlaneCommand {
+    let cut: PlaneWorkspaceRegion.GeometryCut
+
+    init(_ source: String) throws {
+        // Preserve the exact scalar syntax and range already accepted for axis cuts.
+        if let axis = try? PlaneGeometryAxisCutCommand(source),
+           let cut = PlaneWorkspaceRegion.GeometryCut(condition: axis.condition) {
+            self.cut = cut
+        } else if let cut = PlaneWorkspaceRegion.GeometryCut(affineText: source) {
+            self.cut = cut
+        } else {
+            throw PlaneGeometryCoordinateInputError.invalidFormat
+        }
+    }
 }
 
 private enum PlaneGeometryPointRole: Equatable {
@@ -46,6 +132,9 @@ struct PlaneGeometryWorkspaceView: View {
     @State private var dragCancellationTracker = PlaneCanvasDragCancellationTracker()
     @GestureState private var activeDragViewIndex: Int?
     @State private var useApproximateCoordinates = false
+    @State private var circleCommandText = ""
+    @State private var halfPlaneCut: PlaneGeometryHalfPlaneCommand?
+    @FocusState private var circleCommandFocused: Bool
 
     init(
         session: Binding<PlaneGeometryDocumentArchiveSession>,
@@ -95,8 +184,12 @@ struct PlaneGeometryWorkspaceView: View {
                     .disabled(!session.canUndo)
                 Button("重做") { redo() }
                     .disabled(!session.canRedo)
-                Button("完成") { closeWorkspace() }
-                    .keyboardShortcut(.defaultAction)
+                if circleCommandFocused {
+                    Button("完成") { closeWorkspace() }
+                } else {
+                    Button("完成") { closeWorkspace() }
+                        .keyboardShortcut(.defaultAction)
+                }
             }
 
             HStack(spacing: 10) {
@@ -122,6 +215,20 @@ struct PlaneGeometryWorkspaceView: View {
                     .accessibilityIdentifier("plane-geometry-delete-selected-circle")
                 }
                 .disabled(selectedCircle == nil)
+            }
+
+            TextField("精确作圆：圆((0,0),(3,4))；选圆后输入 x+y≤1 预览交集", text: $circleCommandText)
+                .textFieldStyle(.roundedBorder)
+                .focused($circleCommandFocused)
+                .onSubmit { submitCircleCommand() }
+                .accessibilityIdentifier("plane-geometry-circle-command")
+                .accessibilityLabel("几何命令输入")
+                .accessibilityHint("输入圆((0,0),(3,4)) 作圆，或选圆后输入 x+y≤1 预览交集。空输入按回车清除。")
+
+            if halfPlaneCut != nil {
+                Text(diskPreviewStatus)
+                    .font(.caption).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("plane-geometry-region-preview-status")
             }
 
             HStack(spacing: 8) {
@@ -240,6 +347,7 @@ struct PlaneGeometryWorkspaceView: View {
             loadSelectedPointCoordinates()
         }
         .onChange(of: selectedCircleID) { _ in
+            halfPlaneCut = nil
             for index in Array(pointDragPreviews.keys) { cancelCanvasDragPreview(view: index) }
             loadPointCoordinates()
         }
@@ -459,14 +567,7 @@ struct PlaneGeometryWorkspaceView: View {
     }
 
     private func parseExactCoordinate(_ text: String) throws -> ExactNumber {
-        let parts = text.split(separator: "/", omittingEmptySubsequences: false)
-        if parts.count == 1, let numerator = Int64(parts[0]) {
-            return try ExactNumber(numerator: numerator)
-        }
-        if parts.count == 2, let numerator = Int64(parts[0]), let denominator = Int64(parts[1]) {
-            return try ExactNumber(numerator: numerator, denominator: denominator)
-        }
-        throw PlaneGeometryCoordinateInputError.invalidFormat
+        try PlaneGeometryCircleCommand.parseExactCoordinate(text)
     }
 
     private func updatePoint(
@@ -561,6 +662,7 @@ struct PlaneGeometryWorkspaceView: View {
         let content = session.current.content
         let request = content.views[index]
         let preview = pointDragPreviews[index]
+        let previewCircleDisplayID = selectedCircleID.flatMap { request.circleDisplayInstances[$0] }
         let geometryForDisplay = geometryForDisplay(
             from: content.geometry,
             revision: session.current.revision.rawValue,
@@ -598,6 +700,9 @@ struct PlaneGeometryWorkspaceView: View {
             }
             PlaneGeometryCanvasSurface(
                 presentation: presentation,
+                region: previewCircleDisplayID != nil && preview == nil ? diskPreview : nil,
+                regionCircleDisplayID: previewCircleDisplayID,
+                viewport: request.viewport,
                 previewOffset: panPreviews[index] ?? .zero,
                 previewScale: zoomPreviews[index] ?? 1
             )
@@ -822,32 +927,110 @@ struct PlaneGeometryWorkspaceView: View {
                                              xErrorBound: centerXErrorBound, yErrorBound: centerYErrorBound)
             let through = try pointDefinition(x: throughX, y: throughY,
                                               xErrorBound: throughXErrorBound, yErrorBound: throughYErrorBound)
-            let a = EntityID()
-            let b = EntityID()
-            let c = EntityID()
-            let baseViews = session.current.content.views
-            let first = try makeUpdatedView(baseViews[0], points: [a, b], circle: c)
-            let second = try makeUpdatedView(baseViews[1], points: [a, b], circle: c)
-            let request = PlaneCenterThroughCircleRequest(
-                centerPointID: a,
-                throughPointID: b,
-                circleID: c,
-                center: center,
-                through: through
-            )
-            _ = try session.createCenterThroughCircle(
-                request, firstView: first, secondView: second, basedOn: session.current.revision
-            )
-            selectedCircleID = c
-            loadPointCoordinates()
-            reconcilePointSelection()
-            loadSelectedPointCoordinates()
-            message = useApproximateCoordinates
+            let isApproximate = useApproximateCoordinates
+            let circleID = try Self.commitConstruction(center: center, through: through, in: &session)
+            selectCreatedConstruction(circleID)
+            message = isApproximate
                 ? "已新增近似坐标构造（\(approximateErrorBoundSummary)）；圆分类仍可能未知，仅按代表值预览。"
                 : "已在同一文档 revision 新增 A、B、C，并为两个视图分配独立显示实例。"
         } catch {
             message = "几何候选未提交：\(error.localizedDescription)"
         }
+    }
+
+    private var diskPreview: PlaneWorkspaceRegion? {
+        guard let halfPlaneCut, let selectedCircleID else { return nil }
+        return Self.previewCut(halfPlaneCut, circleID: selectedCircleID, in: session)
+    }
+
+    private var diskPreviewStatus: String {
+        guard let diskPreview else { return "交集预览暂不可用：圆缺少精确坐标，或超出精确计算范围。" }
+        if diskPreview.isEmptyDiskIntersection { return "交集为空集 ∅。仅预览，不保存。" }
+        return "开圆盘与半平面的交集 · 上色为交集，虚线不含边界 · 空输入回车清除"
+    }
+
+    static func previewCut(
+        _ command: PlaneGeometryHalfPlaneCommand, circleID: EntityID,
+        in session: PlaneGeometryDocumentArchiveSession
+    ) -> PlaneWorkspaceRegion? {
+        PlaneWorkspaceRegion.openGeometryDiskIntersection(
+            circleID: circleID, geometry: session.current.content.geometry, cut: command.cut
+        )
+    }
+
+    private func submitCircleCommand() {
+        let input = circleCommandText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !input.isEmpty else {
+            halfPlaneCut = nil
+            return
+        }
+        if !input.hasPrefix("圆") && !input.lowercased().hasPrefix("circle")
+            && (input.contains("x") || input.contains("y") || input.contains(where: { "<>≤≥".contains($0) })) {
+            halfPlaneCut = nil
+            guard #available(macOS 14.0, *) else {
+                message = "交集预览需要 macOS 14 或更新版本。"
+                return
+            }
+            guard selectedCircle != nil else {
+                message = "请先选择一个圆构造。"
+                return
+            }
+            guard let command = try? PlaneGeometryHalfPlaneCommand(circleCommandText) else {
+                message = "请输入一个线性不等式，如 x<0、x+y≤1 或 2x-y>-1/2。"
+                return
+            }
+            halfPlaneCut = command
+            circleCommandText = ""
+            message = nil
+            return
+        }
+        do {
+            let circleID = try Self.commitCircleCommand(circleCommandText, in: &session)
+            selectCreatedConstruction(circleID)
+            circleCommandText = ""
+            message = "已新增圆 C。A 是圆心，B 是圆上点；可撤销。"
+        } catch PlaneGeometryCoordinateInputError.invalidFormat {
+            message = "未创建圆。请输入整数或分母非零的分数，如 圆((0,0),(3,4))。"
+        } catch {
+            message = "几何候选未提交：\(error.localizedDescription)"
+        }
+    }
+
+    private func selectCreatedConstruction(_ circleID: EntityID) {
+        selectedCircleID = circleID
+        loadPointCoordinates()
+        reconcilePointSelection()
+        loadSelectedPointCoordinates()
+    }
+
+    @discardableResult
+    static func commitCircleCommand(
+        _ input: String, in session: inout PlaneGeometryDocumentArchiveSession
+    ) throws -> EntityID {
+        guard let command = try? PlaneGeometryCircleCommand(input) else {
+            throw PlaneGeometryCoordinateInputError.invalidFormat
+        }
+        return try commitConstruction(center: command.center, through: command.through, in: &session)
+    }
+
+    private static func commitConstruction(
+        center: GeometryPointDefinition, through: GeometryPointDefinition,
+        in session: inout PlaneGeometryDocumentArchiveSession
+    ) throws -> EntityID {
+        let a = EntityID()
+        let b = EntityID()
+        let c = EntityID()
+        let base = session.current
+        let baseViews = base.content.views
+        let first = try makeUpdatedView(baseViews[0], points: [a, b], circle: c)
+        let second = try makeUpdatedView(baseViews[1], points: [a, b], circle: c)
+        let request = PlaneCenterThroughCircleRequest(
+            centerPointID: a, throughPointID: b, circleID: c, center: center, through: through
+        )
+        _ = try session.createCenterThroughCircle(
+            request, firstView: first, secondView: second, basedOn: base.revision
+        )
+        return c
     }
 
     private func deleteThroughPoint() {
@@ -1061,7 +1244,7 @@ struct PlaneGeometryWorkspaceView: View {
         return .exact(FreePointDefinition(x: try parseExactCoordinate(x), y: try parseExactCoordinate(y)))
     }
 
-    private func makeUpdatedView(
+    private static func makeUpdatedView(
         _ old: PlaneGeometryCanvasViewRequest,
         points: [EntityID],
         circle: EntityID
@@ -1204,6 +1387,9 @@ private struct PlaneGeometryPointDragPreview {
 
 private struct PlaneGeometryCanvasSurface: View {
     let presentation: CanvasGeometryPresentation?
+    let region: PlaneWorkspaceRegion?
+    let regionCircleDisplayID: UUID?
+    let viewport: CanvasCartesianViewport
     var previewOffset: CGSize = .zero
     var previewScale: CGFloat = 1
 
@@ -1216,6 +1402,13 @@ private struct PlaneGeometryCanvasSurface: View {
             context.scaleBy(x: previewScale, y: previewScale)
             context.translateBy(x: -center.x + previewOffset.width / previewScale,
                                 y: -center.y + previewOffset.height / previewScale)
+            if #available(macOS 14.0, *), let region {
+                PlaneWorkspaceRegionOverlay.draw(
+                    region, tint: .teal, context: context, size: size,
+                    x: viewport.xRange.lowerBound...viewport.xRange.upperBound,
+                    y: viewport.yRange.lowerBound...viewport.yRange.upperBound
+                )
+            }
             var axes = Path()
             axes.move(to: CGPoint(x: center.x, y: 0))
             axes.addLine(to: CGPoint(x: center.x, y: size.height))
@@ -1224,6 +1417,9 @@ private struct PlaneGeometryCanvasSurface: View {
             context.stroke(axes, with: .color(.gray.opacity(0.3)), lineWidth: 1)
 
             for item in projected.items {
+                // Avoid drawing a solid construction circle over the open disk guide.
+                if #available(macOS 14.0, *), region != nil,
+                   item.displayInstanceIdentifier == regionCircleDisplayID { continue }
                 switch item.shape {
                 case .point(let p, _), .pointMarker(let p, _):
                     let rect = CGRect(x: p.x - 4, y: p.y - 4, width: 8, height: 8)

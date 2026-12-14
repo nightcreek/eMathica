@@ -49,6 +49,8 @@
 		A30000000000000000000007 /* NumericalComputation in Frameworks */ = {isa = PBXBuildFile; productRef = A30000000000000000000005 /* NumericalComputation */; };
 		A30000000000000000000008 /* NumericalComputation in Frameworks */ = {isa = PBXBuildFile; productRef = A30000000000000000000006 /* NumericalComputation */; };
 		A40000000000000000000001 /* PluginSystemMacOS in Frameworks */ = {isa = PBXBuildFile; productRef = A40000000000000000000003 /* PluginSystemMacOS */; };
+		A50000000000000000000001 /* ProductUI in Frameworks */ = {isa = PBXBuildFile; productRef = A50000000000000000000003 /* ProductUI */; };
+		A50000000000000000000002 /* ProductUIApple in Frameworks */ = {isa = PBXBuildFile; productRef = A50000000000000000000004 /* ProductUIApple */; };
 		B10000000000000000000048 /* SpaceFeatureApple in Frameworks */ = {isa = PBXBuildFile; productRef = B10000000000000000000050 /* SpaceFeatureApple */; };
 		B10000000000000000000051 /* PersistenceFileSystem in Frameworks */ = {isa = PBXBuildFile; productRef = B10000000000000000000053 /* PersistenceFileSystem */; };
 		D50000000000000000000003 /* PluginSystem in Frameworks */ = {isa = PBXBuildFile; productRef = D50000000000000000000004 /* PluginSystem */; };
@@ -166,6 +168,8 @@
 				F90000000000000000000001 /* PluginSystemPackageStore in Frameworks */,
 				F10000000000000000000001 /* PluginSystemPackageRuntime in Frameworks */,
 				A30000000000000000000007 /* NumericalComputation in Frameworks */,
+				A50000000000000000000001 /* ProductUI in Frameworks */,
+				A50000000000000000000002 /* ProductUIApple in Frameworks */,
 			);
 		};
 		3CB309D3307BF155007EBA66 /* Frameworks */ = {
@@ -296,6 +300,8 @@
 				F90000000000000000000002 /* PluginSystemPackageStore */,
 				F10000000000000000000010 /* PluginSystemPackageRuntime */,
 				A30000000000000000000005 /* NumericalComputation */,
+				A50000000000000000000003 /* ProductUI */,
+				A50000000000000000000004 /* ProductUIApple */,
 			);
 			productName = eMathica;
 			productReference = 3CB309C4307BF154007EBA66 /* eMathica.app */;
@@ -1211,6 +1217,16 @@
 			isa = XCSwiftPackageProductDependency;
 			package = A30000000000000000000002 /* XCLocalSwiftPackageReference "../02-Packages/PluginSystem" */;
 			productName = PluginSystemMacOS;
+		};
+		A50000000000000000000003 /* ProductUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A30000000000000000000010 /* XCLocalSwiftPackageReference "../02-Packages/ProductUI" */;
+			productName = ProductUI;
+		};
+		A50000000000000000000004 /* ProductUIApple */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A30000000000000000000010 /* XCLocalSwiftPackageReference "../02-Packages/ProductUI" */;
+			productName = ProductUIApple;
 		};
 		B10000000000000000000050 /* SpaceFeatureApple */ = {
 			isa = XCSwiftPackageProductDependency;

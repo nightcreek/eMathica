@@ -431,6 +431,14 @@ public final class SpaceFormulaEditorModel: ObservableObject {
         }
     }
 
+    /// Snapshot the current run as notation without consuming its keystrokes or altering undo.
+    func draftPreviewFormula() -> Formula? {
+        guard activeRunText != nil else { return formula }
+        var probe = authoring
+        guard case .proposal(let proposal, _) = try? probe.handle(.boundary(.explicitCommit)) else { return nil }
+        return try? probe.acceptedFormula.apply(proposal.edit).formula
+    }
+
     public func receiveKeyboardIntent(_ intent: MathKeyboardIntent) {
         switch MathKeyboardFormulaUIAdapter.route(intent, selection: authoring.selection) {
         case .formula(let event): send(event)

@@ -43,6 +43,7 @@ public struct SpaceCalculatorView: View {
             isEditingFormula: hostBindings?.$isEditingFormula ?? $standaloneIsEditingFormula,
             showsKeyboard: hostBindings?.$showsKeyboard ?? $standaloneShowsKeyboard,
             pointStore: model.pointStore,
+            hasObjects: model.plottedDefinition != nil || !model.spatialPoints.isEmpty,
             isWorking: hostBindings?.isWorking ?? false,
             showsReferenceGeometry: model.showsReferenceGeometry,
             canFramePlot: model.mesh != nil,
@@ -64,7 +65,9 @@ public struct SpaceCalculatorView: View {
             onAddSpatialPoint: hostBindings?.onAddSpatialPoint ?? {},
             onUndo: hostBindings?.onUndo ?? { try? model.pointStore.undo() },
             onRedo: hostBindings?.onRedo ?? { try? model.pointStore.redo() },
-            onSubmitFormula: model.plot
+            onSubmitFormula: model.plot,
+            stageKeyboardTuple: hostBindings?.stageKeyboardTuple,
+            draftRanges: [model.xDomainLowerText, model.xDomainUpperText, model.yDomainLowerText, model.yDomainUpperText]
         ) {
             SplitComparisonViewport(showsComparison: showsComparisonView) {
                 surfaceViewport(
@@ -82,37 +85,39 @@ public struct SpaceCalculatorView: View {
                 )
             }
         } objectsContent: {
-            SpaceObjectRowView(
-                isVisible: model.isSurfaceVisible,
-                isSelected: true,
-                color: Color(red: 0.15, green: 0.62, blue: 0.91),
-                visibilityAccessibilityLabel: model.isSurfaceVisible ? "隐藏曲面" : "显示曲面",
-                components: [
-                    SpaceObjectRowComponent(
-                        id: "explicit-z",
-                        label: "z =",
-                        formula: model.expressionFormula,
-                        fallbackText: model.expressionText,
-                        onTap: {
-                            if let hostBindings {
-                                hostBindings.isEditingFormula = true
-                                hostBindings.showsKeyboard = true
-                            } else {
-                                standaloneIsEditingFormula = true
-                                standaloneShowsKeyboard = true
+            if model.plottedDefinition != nil {
+                SpaceObjectRowView(
+                    isVisible: model.isSurfaceVisible,
+                    isSelected: true,
+                    color: Color(red: 0.15, green: 0.62, blue: 0.91),
+                    visibilityAccessibilityLabel: model.isSurfaceVisible ? "隐藏曲面" : "显示曲面",
+                    components: [
+                        SpaceObjectRowComponent(
+                            id: "explicit-z",
+                            label: "z =",
+                            formula: model.expressionFormula,
+                            fallbackText: model.expressionText,
+                            onTap: {
+                                if let hostBindings {
+                                    hostBindings.isEditingFormula = true
+                                    hostBindings.showsKeyboard = true
+                                } else {
+                                    standaloneIsEditingFormula = true
+                                    standaloneShowsKeyboard = true
+                                }
                             }
+                        )
+                    ],
+                    onToggleVisibility: { model.isSurfaceVisible.toggle() },
+                    onInspect: {
+                        if let hostBindings {
+                            hostBindings.showsInspector = true
+                        } else {
+                            standaloneShowsInspector = true
                         }
-                    )
-                ],
-                onToggleVisibility: { model.isSurfaceVisible.toggle() },
-                onInspect: {
-                    if let hostBindings {
-                        hostBindings.showsInspector = true
-                    } else {
-                        standaloneShowsInspector = true
                     }
-                }
-            )
+                )
+            }
 
             SpaceSpatialPointsPanelSection(store: model.pointStore)
         } inspectorContent: {
@@ -257,8 +262,8 @@ public struct SpaceCalculatorView: View {
 private final class SpaceSurfaceModel {
     private static let viewportResampleCoalescingDelay: Duration = .milliseconds(16)
 
-    var expressionText = "(x)^(2) + (y)^(2)"
-    var expressionFormula = try! SpaceSurfaceExpressionParser.parse("x^2 + y^2").formula
+    var expressionText = ""
+    var expressionFormula = try! Formula(content: [])
     var xDomainLowerText = "-3"
     var xDomainUpperText = "3"
     var yDomainLowerText = "-3"
@@ -274,7 +279,7 @@ private final class SpaceSurfaceModel {
     private(set) var viewportPreviewFreshness = SpaceViewportPreviewFreshness()
     private var plottedXDomain: ClosedRange<Double>?
     private var plottedYDomain: ClosedRange<Double>?
-    private(set) var status = "Preparing surface…"
+    private(set) var status = "请输入 z = f(x, y) 公式开始绘图"
     private(set) var isError = false
     private(set) var isSampling = false
     private var cameraResetRequests: [SpaceCameraViewKey: UUID]
@@ -574,11 +579,11 @@ private final class SpaceSurfaceModel {
 
     func restoreOrPlot() {
         guard let document = pointStore.explicitSurfaceDocument else {
-            plot(persist: false)
+            status = "请输入 z = f(x, y) 公式开始绘图"
+            isError = false
             return
         }
-        guard let expression = SpaceFormulaInfixDescription.make(from: document.formula),
-              let xLower = SpaceFormulaInfixDescription.make(from: document.xLowerFormula),
+        guard let xLower = SpaceFormulaInfixDescription.make(from: document.xLowerFormula),
               let xUpper = SpaceFormulaInfixDescription.make(from: document.xUpperFormula),
               let yLower = SpaceFormulaInfixDescription.make(from: document.yLowerFormula),
               let yUpper = SpaceFormulaInfixDescription.make(from: document.yUpperFormula) else {
@@ -587,7 +592,7 @@ private final class SpaceSurfaceModel {
             return
         }
         expressionFormula = document.formula
-        expressionText = expression
+        expressionText = SpaceParametricCurveNotationProjection.coordinate(document.formula) ?? "结构化公式"
         xDomainLowerText = xLower
         xDomainUpperText = xUpper
         yDomainLowerText = yLower
@@ -633,11 +638,7 @@ private final class SpaceSurfaceModel {
         let requestedSubdivisions = subdivisions
         let definition: SpaceSurfaceExpression
         do {
-            if source == SpaceFormulaInfixDescription.make(from: expressionFormula) {
-                definition = try SpaceSurfaceExpressionParser.parse(expressionFormula, sourceText: source)
-            } else {
-                definition = try SpaceSurfaceExpressionParser.parse(source)
-            }
+            definition = try SpaceSurfaceExpressionParser.parse(expressionFormula, sourceText: source)
         } catch {
             isSampling = false
             status = String(describing: error)
@@ -683,7 +684,10 @@ private final class SpaceSurfaceModel {
         isSampling = true
         isError = false
         status = "Sampling z = \(source)…"
+        let authorStore = pointStore
+        let pending = persist ? authorStore.beginAuthoredPlot() : nil
         Task { [weak self] in
+            defer { if let pending { authorStore.finishAuthoredPlot(pending) } }
             do {
                 let sampledResult = try await Task.detached(priority: .userInitiated) { () throws -> (mesh: SpaceSurfaceMesh, displayDiagnostic: String?) in
                     let mesh = try SpaceSurfaceSampler().sample(
@@ -753,6 +757,7 @@ private final class SpaceSurfaceModel {
 }
 
 private struct SpaceSceneView: NSViewRepresentable {
+    @Environment(\.spaceFormulaDraftPreview) private var draftPreview
     let mesh: SpaceSurfaceMesh?
     let selectedPoint: SpacePoint3D?
     let spatialPoints: [GeometrySpatialPoint<UUID>]
@@ -806,6 +811,7 @@ private struct SpaceSceneView: NSViewRepresentable {
                                     onCameraConfigurationChange: onCameraConfigurationChange,
                                     viewportPreview: viewportPreview)
         context.coordinator.refreshSamplingDomain(on: view)
+        view.installFormulaDraftPreview(draftPreview, bounds: plotBoxMathBounds)
         return view
     }
 
@@ -832,6 +838,7 @@ private struct SpaceSceneView: NSViewRepresentable {
                                     onCameraConfigurationChange: onCameraConfigurationChange,
                                     viewportPreview: viewportPreview)
         context.coordinator.refreshSamplingDomain(on: view)
+        view.installFormulaDraftPreview(draftPreview, bounds: plotBoxMathBounds)
     }
 }
 

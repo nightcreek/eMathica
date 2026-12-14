@@ -25,12 +25,14 @@ let package = Package(
     ],
     targets: [
         .target(name: "PlaneRegionLab", dependencies: [
+            .product(name: "Geometry", package: "Geometry"),
             .product(name: "MathSemantics", package: "MathSemantics"),
             .product(name: "SymbolicComputation", package: "SymbolicComputation"),
             .product(name: "CanvasApple", package: "Canvas", condition: .when(platforms: [.macOS])),
         ]),
         .testTarget(name: "PlaneRegionLabTests", dependencies: [
             "PlaneRegionLab",
+            .product(name: "Geometry", package: "Geometry"),
             .product(name: "MathSemantics", package: "MathSemantics"),
             .product(name: "CanvasApple", package: "Canvas", condition: .when(platforms: [.macOS])),
         ]),

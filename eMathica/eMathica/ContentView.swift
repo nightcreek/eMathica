@@ -14,10 +14,147 @@ private extension UTType {
     static let emathicaDocument = UTType(exportedAs: "org.emathica.document", conformingTo: .data)
 }
 
+enum AppWorkspaceDestination: String, CaseIterable, Hashable, Identifiable, Sendable {
+    case plane
+    case space
+    case data
+    case notebook
+    case plugins
+#if DEBUG
+    case materialLab
+    case formulaEditorPlayground
+#endif
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .plane: "Plane"
+        case .space: "Space"
+        case .data: "Data"
+        case .notebook: "Notebook"
+        case .plugins: "Plugins"
+#if DEBUG
+        case .materialLab: "Material Lab"
+        case .formulaEditorPlayground: "Formula Editor Playground"
+#endif
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .plane: "二维函数、参数方程与极坐标交互式绘图"
+        case .space: "三维显式曲面、参数曲线与隐式曲面实验"
+        case .data: "数据表格、统计分析与机器学习训练工作台"
+        case .notebook: "自由排版文本、公式与嵌入式计算器画布"
+        case .plugins: "工作流插件包与系统扩展信任管理"
+#if DEBUG
+        case .materialLab: "材质与视觉表面实验台（Debug）"
+        case .formulaEditorPlayground: "结构化公式编辑与键盘排版沙盒（Debug）"
+#endif
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .plane: "function"
+        case .space: "cube.transparent"
+        case .data: "tablecells"
+        case .notebook: "book.pages"
+        case .plugins: "puzzlepiece.extension"
+#if DEBUG
+        case .materialLab: "sparkles.rectangle.stack"
+        case .formulaEditorPlayground: "character.textbox"
+#endif
+        }
+    }
+
+    var accentColor: Color {
+        switch self {
+        case .plane: .blue
+        case .space: .indigo
+        case .data: .teal
+        case .notebook: .purple
+        case .plugins: .orange
+#if DEBUG
+        case .materialLab: .purple
+        case .formulaEditorPlayground: .pink
+#endif
+        }
+    }
+
+    var shortcutHint: String? {
+        switch self {
+        case .plane: "⌘1"
+        case .space: "⌘2"
+        case .data: "⌘3"
+        case .notebook: "⌘4"
+        case .plugins: "⌘5"
+#if DEBUG
+        case .materialLab, .formulaEditorPlayground: nil
+#endif
+        }
+    }
+
+    var badgeText: String? {
+        switch self {
+        case .space: "实验"
+#if DEBUG
+        case .materialLab, .formulaEditorPlayground: "Debug"
+#endif
+        default: nil
+        }
+    }
+
+    static var primaryWorkspaces: [AppWorkspaceDestination] {
+        [.plane, .space, .data, .notebook]
+    }
+
+    static var extensionDestinations: [AppWorkspaceDestination] {
+        [.plugins]
+    }
+
+#if DEBUG
+    static var debugDestinations: [AppWorkspaceDestination] {
+        [.materialLab, .formulaEditorPlayground]
+    }
+#endif
+}
+
+struct PlaneDepartureRequest: Equatable {
+    let id = UUID()
+    let destination: AppWorkspaceDestination?
+}
+
+struct WorkspaceNavigationAction {
+    let navigate: @MainActor (AppWorkspaceDestination?) -> Void
+
+    @MainActor
+    func callAsFunction(_ destination: AppWorkspaceDestination?) {
+        navigate(destination)
+    }
+}
+
+private struct WorkspaceNavigationActionKey: FocusedValueKey {
+    typealias Value = WorkspaceNavigationAction
+}
+
+extension FocusedValues {
+    var workspaceNavigationAction: WorkspaceNavigationAction? {
+        get { self[WorkspaceNavigationActionKey.self] }
+        set { self[WorkspaceNavigationActionKey.self] = newValue }
+    }
+}
+
 struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var dataDocument: DataDocumentStore
     @StateObject private var computeResources: AppComputeResourceCoordinator
+    @State private var showsHomeSidebar = true
+    @State private var selectedDestination: AppWorkspaceDestination?
+    @State private var pendingPlaneDeparture: PlaneDepartureRequest?
     @State private var isDataWorkspaceActive = false
     @State private var openedPluginPackage: PluginPackageOpenRequest?
 
@@ -28,54 +165,74 @@ struct ContentView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            DataBackgroundTrainingStatusView(
-                store: dataDocument,
-                isDataWorkspaceActive: isDataWorkspaceActive
-            )
+        Group {
+            if let destination = selectedDestination {
+                VStack(spacing: 0) {
+                    DataBackgroundTrainingStatusView(
+                        store: dataDocument,
+                        isDataWorkspaceActive: isDataWorkspaceActive
+                    )
 
-            NavigationStack {
-                List {
-                    NavigationLink("Data") {
-                        DataWorkspaceHostView(
-                            store: dataDocument,
-                            computeResources: computeResources
-                        )
-                            .onAppear {
-                                isDataWorkspaceActive = true
-                                computeResources.setDataWorkspaceActive(true)
-                            }
-                            .onDisappear {
-                                isDataWorkspaceActive = false
-                                computeResources.setDataWorkspaceActive(false)
-                            }
+                    NavigationStack {
+                        workspaceDestinationView(for: destination)
                     }
-                    NavigationLink("Plane") {
-                        PlaneCompositionView(computeResources: computeResources)
-                            .navigationTitle("Plane")
-                    }
-                    NavigationLink("Space") {
-                        SpaceFeatureHomeView(host: MacSpaceDocumentHost())
-                            .navigationTitle("Space")
-                    }
-                    NavigationLink("Plugins") {
-                        PluginManagementView()
-                    }
-#if DEBUG
-                    NavigationLink("Material Lab") {
-                        MaterialLabView()
-                            .navigationTitle("Material Lab")
-                    }
-                    NavigationLink("Formula Editor Playground") {
-                        FormulaEditorPlaygroundView()
-                            .navigationTitle("Formula Editor Playground")
-                    }
-#endif
+                    .id(destination)
                 }
-                .navigationTitle("eMathica")
+            } else {
+                let sidebarAnimation: Animation? = reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.88)
+                ZStack(alignment: .topLeading) {
+                    AppHomeAmbientCanvasBackground()
+                        .ignoresSafeArea(.all)
+
+                    VStack(spacing: 0) {
+                        DataBackgroundTrainingStatusView(
+                            store: dataDocument,
+                            isDataWorkspaceActive: isDataWorkspaceActive
+                        )
+
+                        AppWorkspaceHomeView(
+                            statusMessage: computeResources.statusMessage,
+                            onSelectDestination: { destination in
+                                requestDestination(destination)
+                            }
+                        )
+                    }
+                    .padding(.leading, showsHomeSidebar ? 248 : 0)
+                    .animation(sidebarAnimation, value: showsHomeSidebar)
+
+                    floatingGlassSidebarView
+                        .frame(width: 232)
+                        .padding(.leading, 14)
+                        .padding(.top, 42)
+                        .padding(.bottom, 14)
+                        .offset(x: showsHomeSidebar ? 0 : -262)
+                        .opacity(showsHomeSidebar ? 1 : 0)
+                        .allowsHitTesting(showsHomeSidebar)
+                        .accessibilityHidden(!showsHomeSidebar)
+                        .animation(sidebarAnimation, value: showsHomeSidebar)
+
+                    floatingSidebarToggleButton(animation: sidebarAnimation)
+                        .padding(.leading, showsHomeSidebar ? 206 : 16)
+                        .padding(.top, 10)
+                        .animation(sidebarAnimation, value: showsHomeSidebar)
+                }
+                .ignoresSafeArea(.all, edges: .top)
+                .modifier(HomeTransparentTitlebarModifier())
             }
         }
         .frame(minWidth: 960, minHeight: 720)
+        .focusedSceneValue(
+            \.workspaceNavigationAction,
+            WorkspaceNavigationAction { destination in
+                requestDestination(destination)
+            }
+        )
+        .onChange(of: selectedDestination) { _, destination in
+            if destination != .data && isDataWorkspaceActive {
+                isDataWorkspaceActive = false
+                computeResources.setDataWorkspaceActive(false)
+            }
+        }
         .onChange(of: scenePhase) { _, phase in
             computeResources.applicationSceneChanged(phase)
         }
@@ -93,6 +250,1096 @@ struct ContentView: View {
         .sheet(item: $openedPluginPackage) { request in
             PluginPackagePreviewView(packageURL: request.url)
         }
+    }
+
+    private func floatingSidebarToggleButton(animation: Animation?) -> some View {
+        let shape = Circle()
+        return Button {
+            withAnimation(animation) {
+                showsHomeSidebar.toggle()
+            }
+        } label: {
+            Image(systemName: "sidebar.left")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.primary)
+                .frame(width: 30, height: 30)
+                .background {
+                    if #available(macOS 26.0, *) {
+                        GlassEffectContainer {
+                            shape
+                                .fill(.clear)
+                                .glassEffect(.regular, in: shape)
+                        }
+                    } else {
+                        shape.fill(.ultraThinMaterial)
+                    }
+                }
+                .overlay {
+                    shape.strokeBorder(
+                        Color.white.opacity(colorScheme == .dark ? 0.22 : 0.65),
+                        lineWidth: 0.8
+                    )
+                }
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help(showsHomeSidebar ? "隐藏边栏" : "显示边栏")
+        .accessibilityLabel(showsHomeSidebar ? "隐藏边栏" : "显示边栏")
+        .accessibilityIdentifier("home-sidebar-toggle")
+    }
+
+    private var floatingGlassSidebarView: some View {
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                sidebarHomeRow
+
+                sidebarSection(title: "工作区", destinations: AppWorkspaceDestination.primaryWorkspaces)
+
+                sidebarSection(title: "扩展", destinations: AppWorkspaceDestination.extensionDestinations)
+
+#if DEBUG
+                sidebarSection(title: "开发工具", destinations: AppWorkspaceDestination.debugDestinations)
+#endif
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 16)
+        }
+        .scrollIndicators(.hidden)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background {
+            if #available(macOS 26.0, *) {
+                GlassEffectContainer {
+                    shape
+                        .fill(.clear)
+                        .glassEffect(.regular, in: shape)
+                }
+            } else {
+                shape
+                    .fill(.ultraThinMaterial)
+                    .overlay(
+                        shape.fill(
+                            LinearGradient(
+                                colors: [
+                                    Color.white.opacity(colorScheme == .dark ? 0.10 : 0.42),
+                                    Color.white.opacity(colorScheme == .dark ? 0.02 : 0.14)
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                    )
+            }
+        }
+        .overlay {
+            shape.strokeBorder(
+                LinearGradient(
+                    colors: [
+                        Color.white.opacity(colorScheme == .dark ? 0.28 : 0.78),
+                        Color.white.opacity(colorScheme == .dark ? 0.08 : 0.24)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                lineWidth: 1
+            )
+        }
+        .clipShape(shape)
+        .shadow(
+            color: Color.black.opacity(colorScheme == .dark ? 0.32 : 0.12),
+            radius: 22,
+            x: 0,
+            y: 10
+        )
+    }
+
+    private func sidebarSection(
+        title: String,
+        destinations: [AppWorkspaceDestination]
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 10)
+                .padding(.bottom, 2)
+
+            ForEach(destinations) { destination in
+                sidebarRow(for: destination)
+            }
+        }
+    }
+
+    private var sidebarHomeRow: some View {
+        let isSelected = selectedDestination == nil
+        return Button {
+            requestDestination(nil)
+        } label: {
+            HStack(spacing: 8) {
+                Label("概览", systemImage: "square.grid.2x2")
+                    .font(.body.weight(isSelected ? .medium : .regular))
+                Spacer(minLength: 4)
+            }
+            .padding(.vertical, 7)
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(isSelected ? Color.accentColor.opacity(colorScheme == .dark ? 0.26 : 0.18) : Color.clear)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(isSelected ? Color.accentColor : .primary)
+        .accessibilityIdentifier("sidebar-home")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private func sidebarRow(for destination: AppWorkspaceDestination) -> some View {
+        let isSelected = selectedDestination == destination
+        return Button {
+            requestDestination(destination)
+        } label: {
+            HStack(spacing: 8) {
+                Label(destination.title, systemImage: destination.systemImage)
+                    .font(.body.weight(isSelected ? .medium : .regular))
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                if let badge = destination.badgeText {
+                    Text(badge)
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(.quaternary, in: Capsule())
+                }
+            }
+            .padding(.vertical, 7)
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(isSelected ? Color.accentColor.opacity(colorScheme == .dark ? 0.26 : 0.18) : Color.clear)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(isSelected ? Color.accentColor : .primary)
+        .accessibilityLabel(destination.title)
+        .accessibilityHint(destination.subtitle)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    @ViewBuilder
+    private func workspaceDestinationView(for destination: AppWorkspaceDestination) -> some View {
+        switch destination {
+        case .data:
+            DataWorkspaceHostView(
+                store: dataDocument,
+                computeResources: computeResources
+            )
+            .toolbar {
+                homeBackToolbarItem
+            }
+            .onAppear {
+                isDataWorkspaceActive = true
+                computeResources.setDataWorkspaceActive(true)
+            }
+            .onDisappear {
+                isDataWorkspaceActive = false
+                computeResources.setDataWorkspaceActive(false)
+            }
+        case .plane:
+            PlaneCompositionView(
+                computeResources: computeResources,
+                pendingDepartureRequest: $pendingPlaneDeparture,
+                onCompleteDeparture: { target in
+                    selectedDestination = target
+                }
+            )
+            .navigationTitle("Plane")
+            .modifier(PlaneTransparentToolbarBackground())
+        case .space:
+            SpaceFeatureHomeView(host: MacSpaceDocumentHost())
+                .navigationTitle("Space")
+                .toolbar {
+                    homeBackToolbarItem
+                }
+        case .notebook:
+            NotebookPreviewView()
+                .toolbar {
+                    homeBackToolbarItem
+                }
+        case .plugins:
+            PluginManagementView()
+                .toolbar {
+                    homeBackToolbarItem
+                }
+        #if DEBUG
+        case .materialLab:
+            MaterialLabView()
+                .navigationTitle("Material Lab")
+                .toolbar {
+                    homeBackToolbarItem
+                }
+        case .formulaEditorPlayground:
+            FormulaEditorPlaygroundView()
+                .navigationTitle("Formula Editor Playground")
+                .toolbar {
+                    homeBackToolbarItem
+                }
+        #endif
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var homeBackToolbarItem: some ToolbarContent {
+        ToolbarItem(placement: .navigation) {
+            Button {
+                requestDestination(nil)
+            } label: {
+                Label("Back", systemImage: "chevron.backward")
+            }
+            .help("返回首页")
+        }
+    }
+
+    private func requestDestination(_ destination: AppWorkspaceDestination?) {
+        guard destination != selectedDestination else { return }
+        if selectedDestination == .plane {
+            pendingPlaneDeparture = PlaneDepartureRequest(destination: destination)
+        } else {
+            selectedDestination = destination
+        }
+    }
+}
+
+private struct AppWorkspaceHomeView: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let statusMessage: String?
+    let onSelectDestination: (AppWorkspaceDestination) -> Void
+
+    private let cardColumns = [
+        GridItem(.adaptive(minimum: 260, maximum: 380), spacing: 16)
+    ]
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 28) {
+                headerSection
+
+                    if let statusMessage, !statusMessage.isEmpty {
+                        HStack(spacing: 10) {
+                            Image(systemName: "info.circle.fill")
+                                .foregroundStyle(.secondary)
+                            Text(statusMessage)
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.08), lineWidth: 1)
+                        )
+                    }
+
+                    workspaceSection(
+                        title: "工作区",
+                        destinations: AppWorkspaceDestination.primaryWorkspaces
+                    )
+
+                    workspaceSection(
+                        title: "扩展与系统",
+                        destinations: AppWorkspaceDestination.extensionDestinations
+                    )
+
+#if DEBUG
+                    workspaceSection(
+                        title: "开发与验证工具（仅 Debug）",
+                        destinations: AppWorkspaceDestination.debugDestinations
+                    )
+#endif
+                }
+                .frame(maxWidth: 840, alignment: .leading)
+                .padding(.horizontal, 32)
+                .padding(.vertical, 28)
+                .frame(maxWidth: .infinity, alignment: .center)
+        }
+    }
+
+    private var headerSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            EMathicaWordmarkView()
+            Text("数学创作、可视化与数据分析工作台。从左侧边栏或下方卡片进入工作区。")
+                .font(.title3)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func workspaceSection(
+        title: String,
+        destinations: [AppWorkspaceDestination]
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title)
+                .font(.headline)
+                .foregroundStyle(.secondary)
+
+            LazyVGrid(columns: cardColumns, alignment: .leading, spacing: 16) {
+                ForEach(destinations) { destination in
+                    workspaceCard(for: destination)
+                }
+            }
+        }
+    }
+
+    private func workspaceCard(for destination: AppWorkspaceDestination) -> some View {
+        Button {
+            onSelectDestination(destination)
+        } label: {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .center, spacing: 10) {
+                    Image(systemName: destination.systemImage)
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(destination.accentColor)
+                        .frame(width: 34, height: 34)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(destination.accentColor.opacity(colorScheme == .dark ? 0.20 : 0.14))
+                        )
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(destination.title)
+                                .font(.headline)
+                                .foregroundStyle(.primary)
+                            if let badge = destination.badgeText {
+                                Text(badge)
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(.quaternary, in: Capsule())
+                            }
+                        }
+                    }
+
+                    Spacer(minLength: 4)
+
+                    if let shortcutHint = destination.shortcutHint {
+                        Text(shortcutHint)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+
+                Text(destination.subtitle)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, minHeight: 108, alignment: .topLeading)
+            .background(
+                .ultraThinMaterial,
+                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(colorScheme == .dark ? 0.18 : 0.65),
+                                Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.08)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1
+                    )
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("home-card-\(destination.rawValue)")
+        .accessibilityLabel("打开 \(destination.title) 工作区")
+    }
+}
+
+/// Handwritten brush-script `eMathica` wordmark with a tapered curved brush underline swash.
+private struct EMathicaWordmarkView: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var scriptFontName: String {
+        for candidate in ["SignPainter-HouseScript", "SnellRoundhand-Bold", "BradleyHandITCTT-Bold"] {
+            if NSFont(name: candidate, size: 64) != nil {
+                return candidate
+            }
+        }
+        return "SnellRoundhand-Bold"
+    }
+
+    private var inkGradient: LinearGradient {
+        if colorScheme == .dark {
+            LinearGradient(
+                colors: [
+                    Color.white,
+                    Color(red: 0.84, green: 0.91, blue: 1.00)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        } else {
+            LinearGradient(
+                colors: [
+                    Color(red: 0.11, green: 0.16, blue: 0.44),
+                    Color(red: 0.19, green: 0.24, blue: 0.56)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: -14) {
+            HStack(alignment: .lastTextBaseline, spacing: 2) {
+                Text("e")
+                    .font(.custom(scriptFontName, size: 88))
+                Text("M")
+                    .font(.custom(scriptFontName, size: 118))
+                Text("athica")
+                    .font(.custom(scriptFontName, size: 94))
+                    .tracking(3.5)
+            }
+            .italic()
+            .scaleEffect(x: 1.18, y: 1.0, anchor: .leading)
+            .foregroundStyle(inkGradient)
+            .shadow(
+                color: colorScheme == .dark
+                    ? Color(red: 0.42, green: 0.68, blue: 1.00).opacity(0.28)
+                    : Color(red: 0.12, green: 0.17, blue: 0.46).opacity(0.12),
+                radius: 12,
+                x: 0,
+                y: 4
+            )
+
+            EMathicaBrushSwashShape()
+                .fill(inkGradient)
+                .frame(width: 390, height: 32)
+                .padding(.leading, 56)
+                .shadow(
+                    color: colorScheme == .dark
+                        ? Color(red: 0.42, green: 0.68, blue: 1.00).opacity(0.24)
+                        : Color(red: 0.12, green: 0.17, blue: 0.46).opacity(0.10),
+                    radius: 8,
+                    x: 0,
+                    y: 2
+                )
+        }
+        .padding(.top, 24)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("eMathica")
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// Tapered brush-stroke underline sweeping upward from beneath "M" and feathering out under "ca".
+private struct EMathicaBrushSwashShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let w = rect.width
+        let h = rect.height
+        var path = Path()
+
+        // Start with a rounded brush entry at lower-left
+        path.move(to: CGPoint(x: w * 0.01, y: h * 0.86))
+        // Upper edge of the tapered brush arc
+        path.addCurve(
+            to: CGPoint(x: w * 0.99, y: h * 0.26),
+            control1: CGPoint(x: w * 0.28, y: h * 0.22),
+            control2: CGPoint(x: w * 0.66, y: h * 0.10)
+        )
+        // Return along the lower edge, thickening smoothly toward the left start
+        path.addCurve(
+            to: CGPoint(x: w * 0.03, y: h * 0.98),
+            control1: CGPoint(x: w * 0.66, y: h * 0.20),
+            control2: CGPoint(x: w * 0.29, y: h * 0.42)
+        )
+        // Soft rounded brush start cap
+        path.addQuadCurve(
+            to: CGPoint(x: w * 0.01, y: h * 0.86),
+            control: CGPoint(x: 0, y: h * 0.94)
+        )
+        path.closeSubpath()
+        return path
+    }
+}
+
+private struct PlaneTransparentToolbarBackground: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 15.0, *) {
+            content.toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        } else {
+            content
+        }
+    }
+}
+
+private struct HomeTransparentTitlebarModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 15.0, *) {
+            content
+                .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+                .background(WindowTitlebarTransparencyBridge(isTransparent: true))
+        } else {
+            content
+                .background(WindowTitlebarTransparencyBridge(isTransparent: true))
+        }
+    }
+}
+
+@MainActor
+private struct WindowTitlebarTransparencyBridge: NSViewRepresentable {
+    let isTransparent: Bool
+
+    func makeNSView(context: Context) -> TitlebarBridgeView {
+        let view = TitlebarBridgeView(frame: .zero)
+        view.isTransparent = isTransparent
+        return view
+    }
+
+    func updateNSView(_ nsView: TitlebarBridgeView, context: Context) {
+        nsView.isTransparent = isTransparent
+        nsView.applyToWindow()
+    }
+
+    static func dismantleNSView(_ nsView: TitlebarBridgeView, coordinator: ()) {
+        nsView.restoreWindow()
+    }
+
+    @MainActor
+    final class TitlebarBridgeView: NSView {
+        var isTransparent = true
+        private weak var configuredWindow: NSWindow?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            applyToWindow()
+        }
+
+        func applyToWindow() {
+            guard let window else { return }
+            configuredWindow = window
+            window.titlebarAppearsTransparent = isTransparent
+            if isTransparent {
+                window.styleMask.insert(.fullSizeContentView)
+                window.titleVisibility = .hidden
+                window.toolbar?.isVisible = false
+                window.tabbingMode = .disallowed
+            }
+        }
+
+        func restoreWindow() {
+            configuredWindow?.titlebarAppearsTransparent = false
+            configuredWindow?.titleVisibility = .visible
+            configuredWindow?.toolbar?.isVisible = true
+            configuredWindow = nil
+        }
+    }
+}
+
+/// Dynamic curved glass-silk SwiftUI Canvas backdrop with flowing light ribbons.
+/// Light mode matches the airy sky-blue / lavender / rose-pink silk waves;
+/// Dark mode maps the blue to deep sapphire/cobalt and the rose-pink to luminous magenta.
+private struct AppHomeAmbientCanvasBackground: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let isDark = colorScheme == .dark
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { timeline in
+            let time = reduceMotion ? 0.0 : timeline.date.timeIntervalSinceReferenceDate
+            Canvas(opaque: true, colorMode: .linear, rendersAsynchronously: true) { context, size in
+                let rect = CGRect(origin: .zero, size: size)
+                let minDimension = max(320, min(size.width, size.height))
+
+                // 1. Base diagonal atmospheric gradient (Sky Blue -> Lavender / Deep Sapphire -> Magenta-Violet)
+                let baseColors: [Color] = isDark
+                    ? [
+                        Color(red: 0.032, green: 0.115, blue: 0.275),
+                        Color(red: 0.055, green: 0.090, blue: 0.235),
+                        Color(red: 0.135, green: 0.065, blue: 0.245),
+                        Color(red: 0.230, green: 0.055, blue: 0.265)
+                    ]
+                    : [
+                        Color(red: 0.675, green: 0.835, blue: 0.995),
+                        Color(red: 0.775, green: 0.865, blue: 0.995),
+                        Color(red: 0.805, green: 0.790, blue: 0.990),
+                        Color(red: 0.855, green: 0.745, blue: 0.985)
+                    ]
+                context.fill(
+                    Path(rect),
+                    with: .linearGradient(
+                        Gradient(colors: baseColors),
+                        startPoint: CGPoint(x: 0, y: size.height * 0.15),
+                        endPoint: CGPoint(x: size.width, y: size.height * 0.88)
+                    )
+                )
+
+                // Soft central atmospheric glow (sky-blue on left, rose/magenta on upper-right)
+                context.fill(
+                    Path(rect),
+                    with: .radialGradient(
+                        Gradient(colors: [
+                            (isDark
+                                ? Color(red: 0.02, green: 0.44, blue: 0.88).opacity(0.32)
+                                : Color(red: 0.62, green: 0.84, blue: 1.00).opacity(0.55)),
+                            .clear
+                        ]),
+                        center: CGPoint(
+                            x: size.width * (0.24 + 0.03 * sin(time * 0.18)),
+                            y: size.height * (0.48 + 0.03 * cos(time * 0.15))
+                        ),
+                        startRadius: 10,
+                        endRadius: minDimension * 0.85
+                    )
+                )
+
+                context.fill(
+                    Path(rect),
+                    with: .radialGradient(
+                        Gradient(colors: [
+                            (isDark
+                                ? Color(red: 0.78, green: 0.14, blue: 0.56).opacity(0.30)
+                                : Color(red: 0.98, green: 0.74, blue: 0.94).opacity(0.50)),
+                            .clear
+                        ]),
+                        center: CGPoint(
+                            x: size.width * (0.86 + 0.025 * cos(time * 0.21)),
+                            y: size.height * (0.24 + 0.03 * sin(time * 0.17))
+                        ),
+                        startRadius: 8,
+                        endRadius: minDimension * 0.65
+                    )
+                )
+
+                // Subtle gentle drift offsets so the silk veils breathe organically
+                let driftA = CGFloat(sin(time * 0.22)) * minDimension * 0.014
+                let driftB = CGFloat(cos(time * 0.19)) * minDimension * 0.014
+                let driftC = CGFloat(sin(time * 0.25 + 1.3)) * minDimension * 0.012
+
+                // Traveling highlight positions [0, 1] along each curved ridge
+                let shimmer1 = 0.5 + 0.36 * sin(time * 0.34)
+                let shimmer2 = 0.5 + 0.34 * cos(time * 0.29 + 1.1)
+                let shimmer3 = 0.52 + 0.32 * sin(time * 0.38 + 2.4)
+                let shimmer4 = 0.48 + 0.36 * cos(time * 0.31 + 0.7)
+                let shimmer5 = 0.5 + 0.35 * sin(time * 0.27 + 3.2)
+
+                // 2. Top-Left Outer Curved Silk Veil (continuous from left edge to top edge)
+                let topLeftOuterStart = CGPoint(x: -size.width * 0.08, y: size.height * 0.66 + driftA)
+                let topLeftOuterEnd = CGPoint(x: size.width * 0.46 + driftB, y: -size.height * 0.08)
+                let topLeftOuterC1 = CGPoint(x: size.width * 0.16, y: size.height * 0.54 + driftB)
+                let topLeftOuterC2 = CGPoint(x: size.width * 0.29, y: size.height * 0.22 - driftA)
+                Self.drawSilkVeil(
+                    in: &context,
+                    edgeStart: topLeftOuterStart,
+                    edgeEnd: topLeftOuterEnd,
+                    control1: topLeftOuterC1,
+                    control2: topLeftOuterC2,
+                    closeCorners: [
+                        CGPoint(x: -size.width * 0.08, y: -size.height * 0.08)
+                    ],
+                    fillColors: isDark
+                        ? [
+                            Color(red: 0.02, green: 0.36, blue: 0.78).opacity(0.32),
+                            Color(red: 0.06, green: 0.20, blue: 0.54).opacity(0.16),
+                            Color(red: 0.12, green: 0.46, blue: 0.88).opacity(0.24)
+                        ]
+                        : [
+                            Color(red: 0.62, green: 0.82, blue: 1.00).opacity(0.46),
+                            Color(red: 0.84, green: 0.92, blue: 1.00).opacity(0.26),
+                            Color.white.opacity(0.48)
+                        ],
+                    rimBaseColor: isDark
+                        ? Color(red: 0.18, green: 0.56, blue: 0.96)
+                        : Color(red: 0.84, green: 0.92, blue: 1.00),
+                    rimPeakColor: isDark
+                        ? Color(red: 0.72, green: 0.92, blue: 1.00)
+                        : Color.white,
+                    rimGlowColor: isDark
+                        ? Color(red: 0.22, green: 0.68, blue: 1.00)
+                        : Color.white,
+                    shimmerLocation: shimmer1,
+                    rimWidth: 2.0
+                )
+
+                // 3. Top-Left Inner Crest Fold (continuous from left edge to top edge)
+                let topLeftInnerStart = CGPoint(x: -size.width * 0.08, y: size.height * 0.40 - driftB)
+                let topLeftInnerEnd = CGPoint(x: size.width * 0.44 + driftA * 0.6, y: -size.height * 0.08)
+                let topLeftInnerC1 = CGPoint(x: size.width * 0.18, y: size.height * 0.36 + driftA)
+                let topLeftInnerC2 = CGPoint(x: size.width * 0.31, y: size.height * 0.22)
+                Self.drawSilkVeil(
+                    in: &context,
+                    edgeStart: topLeftInnerStart,
+                    edgeEnd: topLeftInnerEnd,
+                    control1: topLeftInnerC1,
+                    control2: topLeftInnerC2,
+                    closeCorners: [
+                        CGPoint(x: -size.width * 0.08, y: -size.height * 0.08)
+                    ],
+                    fillColors: isDark
+                        ? [
+                            Color(red: 0.04, green: 0.42, blue: 0.86).opacity(0.30),
+                            Color(red: 0.02, green: 0.24, blue: 0.62).opacity(0.14),
+                            Color(red: 0.24, green: 0.68, blue: 1.00).opacity(0.20)
+                        ]
+                        : [
+                            Color(red: 0.74, green: 0.88, blue: 1.00).opacity(0.42),
+                            Color(red: 0.88, green: 0.94, blue: 1.00).opacity(0.24),
+                            Color.white.opacity(0.52)
+                        ],
+                    rimBaseColor: isDark
+                        ? Color(red: 0.26, green: 0.68, blue: 1.00)
+                        : Color(red: 0.88, green: 0.95, blue: 1.00),
+                    rimPeakColor: isDark
+                        ? Color(red: 0.84, green: 0.96, blue: 1.00)
+                        : Color.white,
+                    rimGlowColor: isDark
+                        ? Color(red: 0.36, green: 0.78, blue: 1.00)
+                        : Color.white,
+                    shimmerLocation: shimmer2,
+                    rimWidth: 2.2
+                )
+
+                // Blue misty bloom gliding strictly along the top-left blue silk folds
+                Self.drawCurveMistBloom(
+                    in: &context,
+                    rect: rect,
+                    p0: topLeftInnerStart,
+                    p1: topLeftInnerC1,
+                    p2: topLeftInnerC2,
+                    p3: topLeftInnerEnd,
+                    t: shimmer2,
+                    normalOffset: CGPoint(x: -minDimension * 0.05, y: -minDimension * 0.04),
+                    radius: minDimension * 0.42,
+                    peakColor: isDark
+                        ? Color(red: 0.14, green: 0.66, blue: 1.00)
+                        : Color(red: 0.70, green: 0.90, blue: 1.00),
+                    midColor: isDark
+                        ? Color(red: 0.02, green: 0.40, blue: 0.88)
+                        : Color(red: 0.56, green: 0.82, blue: 1.00),
+                    intensity: (isDark ? 0.34 : 0.46) * (0.80 + 0.20 * sin(time * 0.44))
+                )
+
+                // 4. Right-Middle Rising Arch (extends seamlessly from below bottom edge to beyond right edge)
+                let rightArchStart = CGPoint(x: size.width * 0.52, y: size.height * 1.08)
+                let rightArchEnd = CGPoint(x: size.width * 1.08, y: size.height * 0.14 - driftA)
+                let rightArchC1 = CGPoint(x: size.width * 0.64, y: size.height * 0.42 + driftB)
+                let rightArchC2 = CGPoint(x: size.width * 0.80, y: size.height * 0.16 + driftC)
+                Self.drawSilkVeil(
+                    in: &context,
+                    edgeStart: rightArchStart,
+                    edgeEnd: rightArchEnd,
+                    control1: rightArchC1,
+                    control2: rightArchC2,
+                    closeCorners: [
+                        CGPoint(x: size.width * 1.08, y: size.height * 1.08)
+                    ],
+                    fillColors: isDark
+                        ? [
+                            Color(red: 0.48, green: 0.14, blue: 0.68).opacity(0.22),
+                            Color(red: 0.78, green: 0.16, blue: 0.56).opacity(0.32),
+                            Color(red: 0.36, green: 0.10, blue: 0.54).opacity(0.24)
+                        ]
+                        : [
+                            Color(red: 0.82, green: 0.76, blue: 0.99).opacity(0.32),
+                            Color(red: 0.98, green: 0.76, blue: 0.94).opacity(0.48),
+                            Color(red: 0.86, green: 0.74, blue: 0.98).opacity(0.36)
+                        ],
+                    rimBaseColor: isDark
+                        ? Color(red: 0.64, green: 0.24, blue: 0.82)
+                        : Color(red: 0.94, green: 0.82, blue: 0.98),
+                    rimPeakColor: isDark
+                        ? Color(red: 1.00, green: 0.56, blue: 0.86)
+                        : Color(red: 1.00, green: 0.92, blue: 0.98),
+                    rimGlowColor: isDark
+                        ? Color(red: 0.96, green: 0.32, blue: 0.72)
+                        : Color(red: 1.00, green: 0.78, blue: 0.95),
+                    shimmerLocation: shimmer3,
+                    rimWidth: 2.2
+                )
+
+                // Rose-pink / magenta misty bloom gliding strictly along the right arch
+                Self.drawCurveMistBloom(
+                    in: &context,
+                    rect: rect,
+                    p0: rightArchStart,
+                    p1: rightArchC1,
+                    p2: rightArchC2,
+                    p3: rightArchEnd,
+                    t: min(max(shimmer3 + 0.08, 0.36), 0.88),
+                    normalOffset: CGPoint(x: minDimension * 0.04, y: minDimension * 0.03),
+                    radius: minDimension * 0.36,
+                    peakColor: isDark
+                        ? Color(red: 1.00, green: 0.44, blue: 0.80)
+                        : Color(red: 1.00, green: 0.86, blue: 0.96),
+                    midColor: isDark
+                        ? Color(red: 0.80, green: 0.14, blue: 0.56)
+                        : Color(red: 0.98, green: 0.72, blue: 0.94),
+                    intensity: (isDark ? 0.38 : 0.62) * (0.78 + 0.22 * cos(time * 0.39 + 0.8))
+                )
+
+                // 5. Lower-Left Companion Horizon Fold (continuous from left edge to bottom-right edge)
+                let lowerLeftStart = CGPoint(x: -size.width * 0.08, y: size.height * 0.82 + driftB)
+                let lowerLeftEnd = CGPoint(x: size.width * 1.08, y: size.height * 0.94 - driftA)
+                let lowerLeftC1 = CGPoint(x: size.width * 0.24, y: size.height * 0.76 - driftC)
+                let lowerLeftC2 = CGPoint(x: size.width * 0.64, y: size.height * 0.82 + driftA)
+                Self.drawSilkVeil(
+                    in: &context,
+                    edgeStart: lowerLeftStart,
+                    edgeEnd: lowerLeftEnd,
+                    control1: lowerLeftC1,
+                    control2: lowerLeftC2,
+                    closeCorners: [
+                        CGPoint(x: size.width * 1.08, y: size.height * 1.08),
+                        CGPoint(x: -size.width * 0.08, y: size.height * 1.08)
+                    ],
+                    fillColors: isDark
+                        ? [
+                            Color(red: 0.04, green: 0.34, blue: 0.76).opacity(0.24),
+                            Color(red: 0.14, green: 0.18, blue: 0.54).opacity(0.28)
+                        ]
+                        : [
+                            Color.white.opacity(0.50),
+                            Color(red: 0.74, green: 0.86, blue: 1.00).opacity(0.30)
+                        ],
+                    rimBaseColor: isDark
+                        ? Color(red: 0.20, green: 0.54, blue: 0.94)
+                        : Color(red: 0.86, green: 0.93, blue: 1.00),
+                    rimPeakColor: isDark
+                        ? Color(red: 0.62, green: 0.88, blue: 1.00)
+                        : Color.white,
+                    rimGlowColor: isDark
+                        ? Color(red: 0.22, green: 0.64, blue: 1.00)
+                        : Color.white,
+                    shimmerLocation: shimmer4,
+                    rimWidth: 1.6
+                )
+
+                // Soft blue misty bloom gliding strictly along the lower-left blue horizon fold
+                Self.drawCurveMistBloom(
+                    in: &context,
+                    rect: rect,
+                    p0: lowerLeftStart,
+                    p1: lowerLeftC1,
+                    p2: lowerLeftC2,
+                    p3: lowerLeftEnd,
+                    t: min(max(shimmer4 * 0.65, 0.12), 0.52),
+                    normalOffset: CGPoint(x: 0, y: minDimension * 0.03),
+                    radius: minDimension * 0.34,
+                    peakColor: isDark
+                        ? Color(red: 0.18, green: 0.62, blue: 1.00)
+                        : Color.white,
+                    midColor: isDark
+                        ? Color(red: 0.04, green: 0.36, blue: 0.86)
+                        : Color(red: 0.68, green: 0.86, blue: 1.00),
+                    intensity: (isDark ? 0.26 : 0.45) * (0.80 + 0.20 * sin(time * 0.35 + 1.9))
+                )
+
+                // 6. Hero Bottom Foreground Sweeping Silk Wave (continuous from bottom edge to beyond right edge)
+                let bottomHeroStart = CGPoint(x: size.width * 0.18 - driftA, y: size.height * 1.08)
+                let bottomHeroEnd = CGPoint(x: size.width * 1.08, y: size.height * 0.58 + driftB)
+                let bottomHeroC1 = CGPoint(x: size.width * 0.42, y: size.height * 0.72 + driftC)
+                let bottomHeroC2 = CGPoint(x: size.width * 0.74, y: size.height * 0.52 - driftA)
+                Self.drawSilkVeil(
+                    in: &context,
+                    edgeStart: bottomHeroStart,
+                    edgeEnd: bottomHeroEnd,
+                    control1: bottomHeroC1,
+                    control2: bottomHeroC2,
+                    closeCorners: [
+                        CGPoint(x: size.width * 1.08, y: size.height * 1.08)
+                    ],
+                    fillColors: isDark
+                        ? [
+                            Color(red: 0.06, green: 0.32, blue: 0.76).opacity(0.34),
+                            Color(red: 0.34, green: 0.20, blue: 0.74).opacity(0.36),
+                            Color(red: 0.56, green: 0.14, blue: 0.52).opacity(0.42)
+                        ]
+                        : [
+                            Color(red: 0.76, green: 0.87, blue: 1.00).opacity(0.54),
+                            Color(red: 0.82, green: 0.82, blue: 0.99).opacity(0.56),
+                            Color(red: 0.87, green: 0.74, blue: 0.99).opacity(0.66)
+                        ],
+                    rimBaseColor: isDark
+                        ? Color(red: 0.42, green: 0.64, blue: 0.98)
+                        : Color(red: 0.92, green: 0.94, blue: 1.00),
+                    rimPeakColor: isDark
+                        ? Color(red: 0.94, green: 0.96, blue: 1.00)
+                        : Color.white,
+                    rimGlowColor: isDark
+                        ? Color(red: 0.64, green: 0.66, blue: 1.00)
+                        : Color.white,
+                    shimmerLocation: shimmer5,
+                    rimWidth: 2.5
+                )
+
+                // Violet-lavender misty bloom gliding strictly along the bottom foreground wave
+                Self.drawCurveMistBloom(
+                    in: &context,
+                    rect: rect,
+                    p0: bottomHeroStart,
+                    p1: bottomHeroC1,
+                    p2: bottomHeroC2,
+                    p3: bottomHeroEnd,
+                    t: shimmer5,
+                    normalOffset: CGPoint(x: minDimension * 0.02, y: minDimension * 0.05),
+                    radius: minDimension * 0.40,
+                    peakColor: isDark
+                        ? Color(red: 0.66, green: 0.44, blue: 1.00)
+                        : Color(red: 0.92, green: 0.86, blue: 1.00),
+                    midColor: isDark
+                        ? Color(red: 0.46, green: 0.18, blue: 0.72)
+                        : Color(red: 0.84, green: 0.74, blue: 0.99),
+                    intensity: (isDark ? 0.30 : 0.44) * (0.78 + 0.22 * cos(time * 0.33 + 2.6))
+                )
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    private nonisolated static func cubicBezierPoint(
+        t: Double,
+        p0: CGPoint,
+        p1: CGPoint,
+        p2: CGPoint,
+        p3: CGPoint
+    ) -> CGPoint {
+        let u = 1.0 - t
+        let tt = t * t
+        let uu = u * u
+        let uuu = uu * u
+        let ttt = tt * t
+        let x = uuu * p0.x + 3.0 * uu * t * p1.x + 3.0 * u * tt * p2.x + ttt * p3.x
+        let y = uuu * p0.y + 3.0 * uu * t * p1.y + 3.0 * u * tt * p2.y + ttt * p3.y
+        return CGPoint(x: x, y: y)
+    }
+
+    private nonisolated static func drawCurveMistBloom(
+        in context: inout GraphicsContext,
+        rect: CGRect,
+        p0: CGPoint,
+        p1: CGPoint,
+        p2: CGPoint,
+        p3: CGPoint,
+        t: Double,
+        normalOffset: CGPoint,
+        radius: CGFloat,
+        peakColor: Color,
+        midColor: Color,
+        intensity: Double
+    ) {
+        let anchor = cubicBezierPoint(t: t, p0: p0, p1: p1, p2: p2, p3: p3)
+        let center = CGPoint(x: anchor.x + normalOffset.x, y: anchor.y + normalOffset.y)
+        let gradient = Gradient(stops: [
+            .init(color: peakColor.opacity(intensity), location: 0.0),
+            .init(color: midColor.opacity(intensity * 0.45), location: 0.42),
+            .init(color: .clear, location: 1.0),
+        ])
+        context.fill(
+            Path(rect),
+            with: .radialGradient(
+                gradient,
+                center: center,
+                startRadius: 2,
+                endRadius: radius
+            )
+        )
+    }
+
+    private nonisolated static func drawSilkVeil(
+        in context: inout GraphicsContext,
+        edgeStart: CGPoint,
+        edgeEnd: CGPoint,
+        control1: CGPoint,
+        control2: CGPoint,
+        closeCorners: [CGPoint],
+        fillColors: [Color],
+        rimBaseColor: Color,
+        rimPeakColor: Color,
+        rimGlowColor: Color,
+        shimmerLocation: Double,
+        rimWidth: CGFloat
+    ) {
+        var fillPath = Path()
+        fillPath.move(to: edgeStart)
+        fillPath.addCurve(to: edgeEnd, control1: control1, control2: control2)
+        for corner in closeCorners {
+            fillPath.addLine(to: corner)
+        }
+        fillPath.closeSubpath()
+
+        context.fill(
+            fillPath,
+            with: .linearGradient(
+                Gradient(colors: fillColors),
+                startPoint: edgeStart,
+                endPoint: edgeEnd
+            )
+        )
+
+        var rimPath = Path()
+        rimPath.move(to: edgeStart)
+        rimPath.addCurve(to: edgeEnd, control1: control1, control2: control2)
+
+        let centerLoc = min(max(shimmerLocation, 0.18), 0.82)
+        let leftShoulder = max(0.02, centerLoc - 0.24)
+        let rightShoulder = min(0.98, centerLoc + 0.24)
+
+        let glowGradient = Gradient(stops: [
+            .init(color: rimGlowColor.opacity(0.06), location: 0.0),
+            .init(color: rimGlowColor.opacity(0.24), location: leftShoulder),
+            .init(color: rimGlowColor.opacity(0.68), location: centerLoc),
+            .init(color: rimGlowColor.opacity(0.24), location: rightShoulder),
+            .init(color: rimGlowColor.opacity(0.06), location: 1.0),
+        ])
+
+        // Soft diffused silk glow with traveling brightness gradient along the fold ridge
+        context.drawLayer { layer in
+            layer.addFilter(.blur(radius: 14))
+            layer.stroke(
+                rimPath,
+                with: .linearGradient(
+                    glowGradient,
+                    startPoint: edgeStart,
+                    endPoint: edgeEnd
+                ),
+                style: StrokeStyle(lineWidth: rimWidth * 5.2, lineCap: .round)
+            )
+        }
+
+        let rimGradient = Gradient(stops: [
+            .init(color: rimBaseColor.opacity(0.14), location: 0.0),
+            .init(color: rimBaseColor.opacity(0.42), location: leftShoulder),
+            .init(color: rimPeakColor.opacity(0.95), location: centerLoc),
+            .init(color: rimBaseColor.opacity(0.42), location: rightShoulder),
+            .init(color: rimBaseColor.opacity(0.14), location: 1.0),
+        ])
+
+        // Crisp glass-like specular edge line with animated luminance peak
+        context.stroke(
+            rimPath,
+            with: .linearGradient(
+                rimGradient,
+                startPoint: edgeStart,
+                endPoint: edgeEnd
+            ),
+            style: StrokeStyle(lineWidth: rimWidth, lineCap: .round)
+        )
     }
 }
 

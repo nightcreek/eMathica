@@ -1379,6 +1379,8 @@ private struct LayoutBuilder {
                 (try branch(.caseValue(index)), try branch(.caseCondition(index)))
             }
             let gap = metrics.nodeSpacing * 2 * scale
+            let comma = try shaped(",", .operation)
+            let commaGap = metrics.nodeSpacing * 0.3 * scale
             let valueColumnWidth = rows.map { $0.0.box.width }.max() ?? 0
             let totalHeight = rows.reduce(0) { $0 + max($1.0.box.height, $1.1.box.height) }
                 + Double(max(0, rows.count - 1)) * gap
@@ -1393,9 +1395,11 @@ private struct LayoutBuilder {
                 let rowHeight = max(pair.0.box.height, pair.1.box.height)
                 let baselineOffset = top + rowHeight / 2 + (pair.0.box.ascent - pair.0.box.descent) / 2
                 let columnsX = brace.box.width + gap
-                placements.append(add(pair.0, at: columnsX + (valueColumnWidth - pair.0.box.width) / 2,
+                let commaX = columnsX + valueColumnWidth + commaGap
+                placements.append(add(pair.0, at: columnsX + valueColumnWidth - pair.0.box.width,
                                       baselineOffset: baselineOffset))
-                placements.append(add(pair.1, at: columnsX + valueColumnWidth + gap,
+                placements.append(add(comma, at: commaX, baselineOffset: baselineOffset))
+                placements.append(add(pair.1, at: commaX + comma.box.width + gap,
                                       baselineOffset: baselineOffset))
                 top += rowHeight + (index + 1 < rows.count ? gap : 0)
             }

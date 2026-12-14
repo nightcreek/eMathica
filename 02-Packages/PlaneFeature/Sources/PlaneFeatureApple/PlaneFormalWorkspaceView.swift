@@ -360,7 +360,7 @@ public final class PlaneWorkspaceModel: ObservableObject {
         var group: String? = nil
         var id: UUID { plot.workspaceObjectID }
         @MainActor var isRegion: Bool { plot.workspaceRegion != nil }
-        @MainActor var hasCommittedObject: Bool { isRegion || plot.host.functionDefinitionBasis != nil }
+        @MainActor var hasCommittedObject: Bool { isRegion || plot.workspaceHasPiecewiseCurve || plot.host.functionDefinitionBasis != nil }
     }
 
     @Published private(set) var rows: [Row]
@@ -418,6 +418,23 @@ public final class PlaneWorkspaceModel: ObservableObject {
 
     public var selectedSamplingState: PlaneFunctionSamplingState { selectedPlot.samplingState }
     public var hasActiveFormulaDraft: Bool { selectedPlot.isEditingWorkspaceFormula }
+
+    /// Forwards a keyboard intent from a host-owned outer math keyboard (such as Notebook).
+    public func receiveExternalKeyboardIntent(_ intent: MathKeyboardIntent) {
+        if !selectedPlot.isEditingWorkspaceFormula {
+            selectedPlot.beginWorkspaceDraft()
+        }
+        selectedPlot.receiveKeyboardIntent(intent)
+    }
+
+    @discardableResult
+    public func commitExternalFormulaDraft() -> Bool {
+        selectedPlot.commitWorkspaceDraft(queueIfSampling: true)
+    }
+
+    public func cancelExternalFormulaDraft() {
+        selectedPlot.cancelWorkspaceDraft()
+    }
 
     public var currentSamplingInspectionMarkerSet: PlaneSamplingInspectionMarkerSet? {
         guard let set = samplingInspectionMarkerSet,
@@ -499,7 +516,7 @@ public final class PlaneWorkspaceModel: ObservableObject {
             guard row.plot.activeAuthoringComponent == component else { return }
         }
         notice = nil
-        if beginsEditing { row.plot.beginWorkspaceDraft() }
+        if beginsEditing { row.plot.beginWorkspaceDraft(presentsWholeParametric: component == nil) }
     }
 
     func toggleVisibility(_ id: UUID) {
@@ -1292,6 +1309,7 @@ public struct PlaneFormalWorkspaceView: View {
     @State private var showsGeometryWorkspace = false
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.calculatorUsesExternalKeyboard) private var usesExternalKeyboard
     @State private var keepsComplexSurface = false
     @State private var canvasModeOverride: PlaneCanvasDisplayMode?
     @State private var showsCommittedFormulaPreview = true
@@ -1314,6 +1332,10 @@ public struct PlaneFormalWorkspaceView: View {
         return false
     }
 
+    private var hasCanvasObjects: Bool {
+        !workspace.objectRows.isEmpty || !workspace.sliders.isEmpty
+    }
+
     public var body: some View {
         let plot = workspace.selectedPlot
         let selectedRegion = plot.workspaceDraftRegion ?? plot.workspaceRegion
@@ -1331,7 +1353,7 @@ public struct PlaneFormalWorkspaceView: View {
         let isShowingSurface = complex3D || (keepsComplexSurface && !reduceMotion && canShowComplexSurface)
         let background = workspace.resolvedCanvasBackground(isDark: colorScheme == .dark)
         CalculatorWorkspaceShell(
-            showsObjects: showsExpressions,
+            showsObjects: showsExpressions && hasCanvasObjects,
             showsInspector: showsInspector,
             objectsWidth: 288,
             inspectorWidth: 266,
@@ -1467,11 +1489,16 @@ public struct PlaneFormalWorkspaceView: View {
                 keepsComplexSurface = false
                 canvasModeOverride = nil
             }
+            // Extend only the drawing layer below the titlebar, keeping controls in its safe area.
+            .ignoresSafeArea(.container, edges: .top)
             .accessibilityLabel(complex3D ? "复模三维坐标图" : (complexCanvas ? "复平面坐标图" : "平面坐标图"))
         } toolbar: {
             PlaneWorkspaceChrome(
                 workspace: workspace,
-                showsExpressions: $showsExpressions,
+                showsExpressions: Binding(
+                    get: { showsExpressions && hasCanvasObjects },
+                    set: { if hasCanvasObjects { showsExpressions = $0 } }
+                ),
                 showsKeyboard: $showsKeyboard,
                 showsInspector: $showsInspector,
                 canUndo: plot.canUndoFormulaEditing,
@@ -1490,31 +1517,38 @@ public struct PlaneFormalWorkspaceView: View {
         } inspectorContent: {
             inspectorPanelContent
         } bottomBar: {
+            let keyboardAnimation: Animation? = reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.88)
             if isShowingSurface {
                 // Display only: leaving 3D restores the same formula draft and keyboard state.
                 EmptyView()
             } else if plot.isEditingWorkspaceFormula {
                 PlaneRealtimePlotInputOverlay(
                     model: plot, workspaceEditing: true, showsKeyboard: showsKeyboard,
-                    onToggleKeyboard: { showsKeyboard.toggle() },
+                    onToggleKeyboard: {
+                        withAnimation(keyboardAnimation) {
+                            showsKeyboard.toggle()
+                        }
+                    },
                     onActivity: onActivity,
                     keyboardHandedness: workspace.keyboardHandedness
                 )
                 .id(plot.workspaceObjectID)
                 .onDisappear { onActivity?(.formulaSelection(isActive: false)) }
-            } else {
+            } else if !usesExternalKeyboard {
                 PlaneRealtimePlotInputOverlay(
                     model: plot,
                     workspaceIdlePreview: true,
                     showsCommittedFormulaPreview: showsCommittedFormulaPreview,
                     showsKeyboard: false,
                     onActivateIdlePreview: {
-                        if showsCommittedFormulaPreview {
-                            workspace.select(workspace.selectedID)
-                        } else {
-                            workspace.add(.explicit)
+                        withAnimation(keyboardAnimation) {
+                            if showsCommittedFormulaPreview {
+                                workspace.select(workspace.selectedID)
+                            } else {
+                                workspace.add(.explicit)
+                            }
+                            showsKeyboard = true
                         }
-                        showsKeyboard = true
                     },
                     onActivity: onActivity
                 )
@@ -1689,8 +1723,13 @@ public struct PlaneFormalWorkspaceView: View {
             HStack {
                 Text("公式").foregroundStyle(.secondary).font(.callout)
                 Spacer(minLength: 8)
-                PlaneCommittedFormula(layout: plot.committedLayout(for: component))
-                    .frame(width: 140, height: 28, alignment: .trailing)
+                if plot.curveAuthoringMode == .parametric, let layout = plot.committedWorkspaceDisplayLayout() {
+                    PlaneParametricEquationDisplay(layout: layout, suffix: plot.committedParametricRangeSuffix)
+                        .frame(width: 152, height: 48, alignment: .trailing)
+                } else {
+                    PlaneCommittedFormula(layout: plot.committedLayout(for: component))
+                        .frame(width: 140, height: 28, alignment: .trailing)
+                }
             }
 
             Toggle("显示曲线", isOn: Binding(
@@ -2096,33 +2135,58 @@ public struct PlaneFormalWorkspaceView: View {
             )
 
             VStack(alignment: .leading, spacing: 4) {
-                ForEach(row.plot.workspaceComponents) { component in
+                if row.plot.curveAuthoringMode == .parametric {
                     HStack(alignment: .center, spacing: 6) {
-                        PlaneObjectNameView(
-                            rawName: row.name ?? (row.isRegion ? "集合" : "f"),
-                            formulaLayout: row.isRegion ? nil : PlaneFormulaLayoutHelper.curveNameLayout(
-                                name: row.name ?? "f",
-                                mode: row.plot.curveAuthoringMode,
-                                component: component
-                            ),
-                            fallbackLabel: workspace.componentLabel(for: row, component: component),
-                            onRename: { workspace.renameCurve($0, for: row.id) }
-                        )
-
+                        PlaneObjectNameView(rawName: row.name ?? "f", formulaLayout: nil,
+                                            fallbackLabel: row.name ?? "f",
+                                            onRename: { workspace.renameCurve($0, for: row.id) })
                         Button {
                             showsCommittedFormulaPreview = true
-                            workspace.select(row.id, component: component)
+                            workspace.select(row.id)
                         } label: {
-                            PlaneCommittedFormula(
-                                layout: row.plot.committedLayout(for: component),
-                                maxScale: 0.82
-                            )
-                            .frame(maxWidth: .infinity, minHeight: 28, maxHeight: 30, alignment: .leading)
+                            Group {
+                                if let layout = row.plot.committedWorkspaceDisplayLayout() {
+                                    PlaneParametricEquationDisplay(layout: layout, suffix: row.plot.committedParametricRangeSuffix)
+                                } else {
+                                    Color.clear
+                                }
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 46, maxHeight: 54, alignment: .leading)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("编辑\(indexedObject)的 \(component.label)")
-                        .accessibilityIdentifier("plane-expression-\(index)-\(component.rawValue)")
+                        .accessibilityLabel("编辑\(indexedObject)的参数方程")
+                        .accessibilityIdentifier("plane-expression-\(index)-parametric")
+                    }
+                } else {
+                    ForEach(row.plot.workspaceComponents) { component in
+                        HStack(alignment: .center, spacing: 6) {
+                            PlaneObjectNameView(
+                                rawName: row.name ?? (row.isRegion ? "集合" : "f"),
+                                formulaLayout: row.isRegion ? nil : PlaneFormulaLayoutHelper.curveNameLayout(
+                                    name: row.name ?? "f",
+                                    mode: row.plot.curveAuthoringMode,
+                                    component: component
+                                ),
+                                fallbackLabel: workspace.componentLabel(for: row, component: component),
+                                onRename: { workspace.renameCurve($0, for: row.id) }
+                            )
+
+                            Button {
+                                showsCommittedFormulaPreview = true
+                                workspace.select(row.id, component: component)
+                            } label: {
+                                PlaneCommittedFormula(
+                                    layout: row.plot.committedLayout(for: component),
+                                    maxScale: 0.82
+                                )
+                                .frame(maxWidth: .infinity, minHeight: 28, maxHeight: 30, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("编辑\(indexedObject)的 \(component.label)")
+                            .accessibilityIdentifier("plane-expression-\(index)-\(component.rawValue)")
+                        }
                     }
                 }
             }
@@ -2653,7 +2717,7 @@ private enum PlaneFormulaLayoutHelper {
     }
 }
 
-private struct PlaneCommittedFormula: View {
+struct PlaneCommittedFormula: View {
     let layout: CoreTextFormulaLayout?
     var maxScale: CGFloat = 0.82
 

@@ -39,10 +39,11 @@ public struct SpaceImplicitSurfaceView: View {
             isEditingFormula: hostBindings?.$isEditingFormula ?? $standaloneIsEditingFormula,
             showsKeyboard: hostBindings?.$showsKeyboard ?? $standaloneShowsKeyboard,
             pointStore: model.pointStore,
+            hasObjects: !model.layers.isEmpty || !model.pointStore.points.isEmpty,
             isWorking: hostBindings?.isWorking ?? false,
             showsReferenceGeometry: model.showsReferenceGeometry,
             canFramePlot: !model.visibleMeshes.isEmpty,
-            formulaSummary: "\(model.expressionText) = 0",
+            formulaSummary: model.expressionText.isEmpty ? "" : "\(model.expressionText) = 0",
             statusText: model.cameraStatus.isEmpty ? model.status : "\(model.status) · \(model.cameraStatus)",
             isError: model.isError || !model.cameraStatus.isEmpty,
             hasUnplottedChanges: model.hasUnplottedChanges,
@@ -60,7 +61,9 @@ public struct SpaceImplicitSurfaceView: View {
             onAddSpatialPoint: hostBindings?.onAddSpatialPoint ?? {},
             onUndo: hostBindings?.onUndo ?? { try? model.pointStore.undo() },
             onRedo: hostBindings?.onRedo ?? { try? model.pointStore.redo() },
-            onSubmitFormula: model.plot
+            onSubmitFormula: model.plot,
+            stageKeyboardTuple: hostBindings?.stageKeyboardTuple,
+            draftRanges: [model.xLowerText, model.xUpperText, model.yLowerText, model.yUpperText, model.zLowerText, model.zUpperText]
         ) {
             TriangleSurfaceSceneView(
                 meshes: model.visibleMeshes,
@@ -86,19 +89,21 @@ public struct SpaceImplicitSurfaceView: View {
             )
             .accessibilityLabel("Interactive three-dimensional implicit surface plot")
         } objectsContent: {
-            if model.layers.isEmpty {
+            ForEach(model.layers) { layer in
+                let isSelected = model.selectedLayerID == layer.id
                 SpaceObjectRowView(
-                    isVisible: true,
-                    isSelected: true,
-                    color: Color(red: 0.22, green: 0.76, blue: 0.55),
-                    visibilityAccessibilityLabel: "隐式曲面",
+                    isVisible: layer.isVisible,
+                    isSelected: isSelected,
+                    color: Self.paletteColor(for: layer.paletteIndex),
+                    visibilityAccessibilityLabel: layer.isVisible ? "隐藏 \(layer.label)" : "显示 \(layer.label)",
                     components: [
                         SpaceObjectRowComponent(
-                            id: "implicit-draft",
+                            id: layer.id.uuidString,
                             label: "F =",
-                            formula: model.formula,
-                            fallbackText: model.expressionText,
+                            formula: layer.definition.formula,
+                            fallbackText: layer.label,
                             onTap: {
+                                model.selectLayer(layer.id)
                                 if let hostBindings {
                                     hostBindings.isEditingFormula = true
                                     hostBindings.showsKeyboard = true
@@ -109,8 +114,9 @@ public struct SpaceImplicitSurfaceView: View {
                             }
                         )
                     ],
-                    onToggleVisibility: {},
+                    onToggleVisibility: { model.toggleLayer(layer.id) },
                     onInspect: {
+                        model.selectLayer(layer.id)
                         if let hostBindings {
                             hostBindings.showsInspector = true
                         } else {
@@ -118,43 +124,6 @@ public struct SpaceImplicitSurfaceView: View {
                         }
                     }
                 )
-            } else {
-                ForEach(model.layers) { layer in
-                    let isSelected = model.selectedLayerID == layer.id
-                    SpaceObjectRowView(
-                        isVisible: layer.isVisible,
-                        isSelected: isSelected,
-                        color: Self.paletteColor(for: layer.paletteIndex),
-                        visibilityAccessibilityLabel: layer.isVisible ? "隐藏 \(layer.label)" : "显示 \(layer.label)",
-                        components: [
-                            SpaceObjectRowComponent(
-                                id: layer.id.uuidString,
-                                label: "F =",
-                                formula: layer.definition.formula,
-                                fallbackText: layer.label,
-                                onTap: {
-                                    model.selectLayer(layer.id)
-                                    if let hostBindings {
-                                        hostBindings.isEditingFormula = true
-                                        hostBindings.showsKeyboard = true
-                                    } else {
-                                        standaloneIsEditingFormula = true
-                                        standaloneShowsKeyboard = true
-                                    }
-                                }
-                            )
-                        ],
-                        onToggleVisibility: { model.toggleLayer(layer.id) },
-                        onInspect: {
-                            model.selectLayer(layer.id)
-                            if let hostBindings {
-                                hostBindings.showsInspector = true
-                            } else {
-                                standaloneShowsInspector = true
-                            }
-                        }
-                    )
-                }
             }
 
             SpaceSpatialPointsPanelSection(store: model.pointStore)
@@ -265,8 +234,8 @@ public struct SpaceImplicitSurfaceView: View {
 @MainActor
 @Observable
 private final class SpaceImplicitSurfaceModel {
-    var expressionText = "x^2 + y^2 + z^2 - 1"
-    var formula: Formula = try! SpaceImplicitSurfaceExpressionParser.parse("x^2 + y^2 + z^2 - 1").formula {
+    var expressionText = ""
+    var formula: Formula = try! Formula(content: []) {
         didSet {
             if let projection = SpaceFormulaInfixDescription.make(from: formula) { expressionText = projection }
         }
@@ -285,7 +254,7 @@ private final class SpaceImplicitSurfaceModel {
     var plotBoxMathBounds = SpacePlotBoxMathBounds(xRange: -2...2, yRange: -2...2, zRange: -2...2)
     private(set) var collection = SpaceImplicitSurfaceCollection()
     private(set) var selectedPoint: SpacePoint3D?
-    private(set) var status = "Preparing implicit surface…"
+    private(set) var status = "请输入 F(x, y, z) = 0 隐式方程开始绘图"
     private(set) var pointStatus = "Evaluate F(x,y,z) at a finite point."
     private(set) var isError = false
     private(set) var pointIsError = false
@@ -453,7 +422,8 @@ private final class SpaceImplicitSurfaceModel {
     func restoreOrPlot() async {
         let document = pointStore.implicitSurfaceDocument
         guard !document.layers.isEmpty else {
-            plot(persist: false)
+            status = "请输入 F(x, y, z) = 0 隐式方程开始绘图"
+            isError = false
             return
         }
         let generation = requestGate.begin()
@@ -577,7 +547,10 @@ private final class SpaceImplicitSurfaceModel {
         isSampling = true
         isError = false
         status = "Sampling implicit zero set…"
+        let authorStore = pointStore
+        let pending = persist ? authorStore.beginAuthoredPlot() : nil
         Task { [weak self] in
+            defer { if let pending { authorStore.finishAuthoredPlot(pending) } }
             do {
                 let candidate = try await Task.detached(priority: .userInitiated) {
                     try SpaceImplicitSurfaceSampler().sample(

@@ -144,6 +144,14 @@ public struct PlaneFunctionDefinitionHost {
     private var layoutNavigation = LayoutNavigationState()
 
     public var currentEditingFormula: Formula { authoringSession.acceptedFormula }
+    /// Materializes a running physical-key entry for preview only.
+    package func projectedDraftFormula() -> Formula? {
+        guard hasActiveTypedRun else { return currentEditingFormula }
+        var copy = authoringSession
+        guard case .proposal(let proposal, _) = try? copy.handle(.boundary(.explicitCommit)) else { return nil }
+        return try? copy.acceptedFormula.apply(proposal.edit).formula
+    }
+
     public var selection: AuthoringSelectionState { authoringSession.selection }
     public var hasActiveTypedRun: Bool { authoringSession.activeRunText != nil }
     public var activeTypedRunText: String? { authoringSession.activeRunText }

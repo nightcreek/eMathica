@@ -712,6 +712,23 @@ private final class SamplingProgressRecorder: @unchecked Sendable {
     #expect(table.columns[1].cells[2] == .invalid(rawValue: "not-recorded", issue: .notNumeric))
 }
 
+@Test func csvTabDelimiterUsesSameQuotingMissingValuesAndValidation() throws {
+    let bytes = Data("\u{FEFF}id\tnote\tflag\r\n001\t\"a,b\t\u{597d}\"\t\r\n002\t\"line 1\nline 2\"\t=1+2".utf8)
+    let info = try CSVImporter.preview(bytes, delimiter: .tab)
+    #expect(info.headers == ["id", "note", "flag"])
+    #expect(info.sampleRows == [["001", "a,b\t好", ""], ["002", "line 1\nline 2", "=1+2"]])
+    let table = try CSVImporter.importTable(bytes, options: .init(numericColumns: []), delimiter: .tab)
+    #expect(table.columns[0].cells == [.text("001"), .text("002")])
+    #expect(table.columns[2].cells == [.missing, .text("=1+2")])
+    let ragged = Data("a\tb\n1,2\n".utf8)
+    #expect(throws: CSVImportError.inconsistentFieldCount(record: 2, expected: 2, actual: 1)) {
+        try CSVImporter.preview(ragged, delimiter: .tab)
+    }
+    #expect(throws: CSVImportError.malformedQuoting(atByte: 7)) {
+        try CSVImporter.preview(Data("a\tb\n\"x\",y".utf8), delimiter: .tab)
+    }
+}
+
 @Test func csvPreviewUsesParsedHeadersAndShowsAtMostFiveSampleRows() throws {
     let csv = Data("\u{FEFF}\"student,name\",score,note\r\n\"Ada, Lovelace\",80,\"line 1\nline 2\"\r\nLin,,\r\nGrace,not-recorded,ready\r\nA,1,a\r\nB,2,b\r\nC,3,c\r\n".utf8)
 

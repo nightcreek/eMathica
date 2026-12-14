@@ -28,10 +28,17 @@ public struct SpaceParametricSurfaceExpression: Sendable {
     ) -> SpaceParametricSurfacePointEvaluation {
         guard uValue.isFinite, vValue.isFinite else { return .invalidParameter }
         let bindings = [u: uValue, v: vValue]
+        return Self.evaluateComponents(x: xExpression, y: yExpression, z: zExpression,
+                                       bindings: bindings, evaluator: evaluator)
+    }
+
+    fileprivate static func evaluateComponents(
+        x: Expr, y: Expr, z: Expr, bindings: [Symbol: Double], evaluator: RealScalarEvaluator
+    ) -> SpaceParametricSurfacePointEvaluation {
         let components: [(SpaceParametricSurfaceCoordinate, RealScalarEvaluation)] = [
-            (.x, evaluator.evaluate(xExpression, bindings: bindings)),
-            (.y, evaluator.evaluate(yExpression, bindings: bindings)),
-            (.z, evaluator.evaluate(zExpression, bindings: bindings)),
+            (.x, evaluator.evaluate(x, bindings: bindings)),
+            (.y, evaluator.evaluate(y, bindings: bindings)),
+            (.z, evaluator.evaluate(z, bindings: bindings)),
         ]
         var values: [Double] = []
         values.reserveCapacity(3)
@@ -73,6 +80,7 @@ public enum SpaceParametricSurfaceCoordinate: String, Equatable, Sendable {
 public enum SpaceParametricSurfacePointEvaluation: Equatable, Sendable {
     case point(SpacePoint3D)
     case invalidParameter
+    case outsideDomain
     case componentFailure(SpaceParametricSurfaceCoordinate, RealScalarEvaluation)
 }
 
@@ -98,36 +106,105 @@ public enum SpaceParametricSurfaceExpressionParser {
         xFormula: Formula, yFormula: Formula, zFormula: Formula,
         sourceText: String = "(Formula, Formula, Formula)"
     ) throws -> SpaceParametricSurfaceExpression {
-        var scope = SymbolScope()
-        let uDeclaration = try scope.addingDeclaration(named: "u")
-        scope = uDeclaration.scope
-        let vDeclaration = try scope.addingDeclaration(named: "v")
-        scope = vDeclaration.scope
-        let u = try scope.symbol(for: uDeclaration.declaration)
-        let v = try scope.symbol(for: vDeclaration.declaration)
-
-        func interpret(_ formula: Formula) throws -> Expr {
-            switch formula.interpret(as: .expression, in: scope) {
-            case .expression(let result) where result.isCurrent(for: formula, in: scope):
-                return result.expression
-            case .failure(let diagnostic):
-                throw SpaceSurfaceExpressionError.unsupportedFormula(
-                    SpaceFormulaDiagnosticDescription.message(for: diagnostic.reason)
-                )
-            case .expression, .condition:
-                throw SpaceSurfaceExpressionError.unsupportedFormula("Expected a scalar surface coordinate expression.")
-            }
-        }
-
-        let xExpression = try interpret(xFormula)
-        let yExpression = try interpret(yFormula)
-        let zExpression = try interpret(zFormula)
+        let (scope, u, v) = try makeScope()
+        let xExpression = try interpret(xFormula, in: scope)
+        let yExpression = try interpret(yFormula, in: scope)
+        let zExpression = try interpret(zFormula, in: scope)
         return SpaceParametricSurfaceExpression(
             formulas: (xFormula, yFormula, zFormula),
             expressions: (xExpression, yExpression, zExpression),
             parameters: (u, v),
             sourceText: sourceText
         )
+    }
+
+    fileprivate static func makeScope() throws -> (SymbolScope, Symbol, Symbol) {
+        let u = try SymbolScope().addingDeclaration(named: "u")
+        let v = try u.scope.addingDeclaration(named: "v")
+        return (v.scope, try v.scope.symbol(for: u.declaration), try v.scope.symbol(for: v.declaration))
+    }
+
+    fileprivate static func interpret(_ formula: Formula, in scope: SymbolScope) throws -> Expr {
+        switch formula.interpret(as: .expression, in: scope) {
+        case .expression(let result) where result.isCurrent(for: formula, in: scope):
+            return result.expression
+        case .failure(let diagnostic):
+            throw SpaceSurfaceExpressionError.unsupportedFormula(
+                SpaceFormulaDiagnosticDescription.message(for: diagnostic.reason)
+            )
+        case .expression, .condition:
+            throw SpaceSurfaceExpressionError.unsupportedFormula("Expected a scalar surface coordinate expression.")
+        }
+    }
+}
+
+/// One authoring definition is used by keyboard submission, persistence, point inspection and sampling.
+public struct SpaceParametricSurfacePlotDefinition: Sendable {
+    private enum Parsed: Sendable {
+        case scalar(SpaceParametricSurfaceExpression)
+        case piecewise(x: Expr, y: Expr, u: Symbol, v: Symbol, height: SpacePiecewiseParameter)
+    }
+
+    private let parsed: Parsed
+    public let xFormula: Formula
+    public let yFormula: Formula
+    public let zFormula: Formula
+    public let sourceText: String
+
+    public static func parse(
+        xFormula: Formula, yFormula: Formula, zFormula: Formula,
+        sourceText: String = "(Formula, Formula, Formula)"
+    ) throws -> Self {
+        let isPiecewise = SpaceParametricCurvePlotDefinition.isPiecewiseCoordinate
+        guard !isPiecewise(xFormula), !isPiecewise(yFormula) else {
+            throw SpaceSurfaceExpressionError.unsupportedFormula("Only the third coordinate z accepts a piecewise template.")
+        }
+        let parsed: Parsed
+        if isPiecewise(zFormula) {
+            let (scope, u, v) = try SpaceParametricSurfaceExpressionParser.makeScope()
+            let x = try SpaceParametricSurfaceExpressionParser.interpret(xFormula, in: scope)
+            let y = try SpaceParametricSurfaceExpressionParser.interpret(yFormula, in: scope)
+            do {
+                parsed = .piecewise(x: x, y: y, u: u, v: v,
+                                    height: try SpacePiecewiseParameter.parse(zFormula, scope: scope, parameter: u))
+            } catch SpacePiecewiseParameter.Failure.invalidCondition(let row) {
+                throw SpaceSurfaceExpressionError.unsupportedFormula("Row \(row + 1) needs a range in u, such as 0 < u ≤ 1.")
+            } catch SpacePiecewiseParameter.Failure.invalidValue(let row) {
+                throw SpaceSurfaceExpressionError.unsupportedFormula("Row \(row + 1) needs a complete height expression in u and v.")
+            }
+        } else {
+            parsed = .scalar(try SpaceParametricSurfaceExpressionParser.parse(
+                xFormula: xFormula, yFormula: yFormula, zFormula: zFormula, sourceText: sourceText
+            ))
+        }
+        return Self(parsed: parsed, xFormula: xFormula, yFormula: yFormula, zFormula: zFormula, sourceText: sourceText)
+    }
+
+    fileprivate func branch(at uValue: Double) -> Int? {
+        switch parsed {
+        case .scalar: return 0
+        case .piecewise(_, _, _, _, let height):
+            return height.rows.first(where: { $0.domain.contains(uValue) })?.index
+        }
+    }
+
+    public func evaluate(uValue: Double, vValue: Double) -> SpaceParametricSurfacePointEvaluation {
+        evaluate(uValue: uValue, vValue: vValue, using: RealScalarEvaluator())
+    }
+
+    fileprivate func evaluate(
+        uValue: Double, vValue: Double, using evaluator: RealScalarEvaluator
+    ) -> SpaceParametricSurfacePointEvaluation {
+        guard uValue.isFinite, vValue.isFinite else { return .invalidParameter }
+        switch parsed {
+        case .scalar(let definition):
+            return definition.evaluate(uValue: uValue, vValue: vValue, using: evaluator)
+        case .piecewise(let x, let y, let u, let v, let height):
+            guard let row = height.rows.first(where: { $0.domain.contains(uValue) }) else { return .outsideDomain }
+            return SpaceParametricSurfaceExpression.evaluateComponents(
+                x: x, y: y, z: row.expression, bindings: [u: uValue, v: vValue], evaluator: evaluator
+            )
+        }
     }
 }
 
@@ -151,7 +228,7 @@ public struct SpaceParametricSurfaceDocument: Equatable, Sendable, Codable {
         guard (2...256).contains(subdivisions) else {
             throw SpaceParametricSurfaceDocumentError.invalidResolution
         }
-        _ = try SpaceParametricSurfaceExpressionParser.parse(
+        _ = try SpaceParametricSurfacePlotDefinition.parse(
             xFormula: xFormula, yFormula: yFormula, zFormula: zFormula
         )
         let uLower = try SpaceFormulaRealParser.parseFiniteConstant(uLowerFormula)
@@ -227,6 +304,8 @@ public struct SpaceParametricSurfaceMesh: SpaceTriangleMesh, Sendable {
     public let vRange: ClosedRange<Double>
     public let gridSideLength: Int
     public let omittedParameterSamples: Int
+    /// Cells deliberately not stitched across strictly different admitted branches.
+    public let unstitchedBranchCells: Int
     public let sourceText: String
 
     public var triangleCount: Int { triangleIndices.count / 3 }
@@ -247,6 +326,7 @@ public struct SpaceParametricSurfaceMesh: SpaceTriangleMesh, Sendable {
         vRange: ClosedRange<Double>,
         gridSideLength: Int,
         omittedParameterSamples: Int,
+        unstitchedBranchCells: Int,
         sourceText: String
     ) {
         self.identity = identity
@@ -256,6 +336,7 @@ public struct SpaceParametricSurfaceMesh: SpaceTriangleMesh, Sendable {
         self.vRange = vRange
         self.gridSideLength = gridSideLength
         self.omittedParameterSamples = omittedParameterSamples
+        self.unstitchedBranchCells = unstitchedBranchCells
         self.sourceText = sourceText
     }
 }
@@ -341,6 +422,28 @@ public struct SpaceParametricSurfaceSampler: Sendable {
         identity: UUID = UUID(),
         cancellation: SpaceSamplingCancellation = SpaceSamplingCancellation()
     ) throws -> SpaceParametricSurfaceMesh {
+        try sampleGrid(uRange: uRange, vRange: vRange, subdivisions: subdivisions, identity: identity,
+                       cancellation: cancellation, sourceText: definition.sourceText, branch: { _ in 0 }) { u, v in
+            definition.evaluate(uValue: u, vValue: v, using: evaluator)
+        }
+    }
+
+    public func sample(
+        _ definition: SpaceParametricSurfacePlotDefinition,
+        uRange: ClosedRange<Double>, vRange: ClosedRange<Double>, subdivisions: Int = 40,
+        identity: UUID = UUID(), cancellation: SpaceSamplingCancellation = SpaceSamplingCancellation()
+    ) throws -> SpaceParametricSurfaceMesh {
+        try sampleGrid(uRange: uRange, vRange: vRange, subdivisions: subdivisions, identity: identity,
+                       cancellation: cancellation, sourceText: definition.sourceText, branch: definition.branch(at:)) { u, v in
+            definition.evaluate(uValue: u, vValue: v, using: evaluator)
+        }
+    }
+
+    private func sampleGrid(
+        uRange: ClosedRange<Double>, vRange: ClosedRange<Double>, subdivisions: Int, identity: UUID,
+        cancellation: SpaceSamplingCancellation, sourceText: String, branch: (Double) -> Int?,
+        evaluate: (Double, Double) -> SpaceParametricSurfacePointEvaluation
+    ) throws -> SpaceParametricSurfaceMesh {
         guard uRange.lowerBound.isFinite, uRange.upperBound.isFinite,
               uRange.lowerBound < uRange.upperBound,
               vRange.lowerBound.isFinite, vRange.upperBound.isFinite,
@@ -357,6 +460,7 @@ public struct SpaceParametricSurfaceSampler: Sendable {
               let vCoordinates = SpaceSamplingCoordinateSequence.make(for: vRange, subdivisions: subdivisions) else {
             throw SpaceParametricSurfaceSamplingError.insufficientParameterPrecision
         }
+        let branches = uCoordinates.map(branch)
         var vertices: [SpacePoint3D] = []
         vertices.reserveCapacity(side * side)
         var grid = Array(repeating: UInt32.max, count: side * side)
@@ -371,11 +475,7 @@ public struct SpaceParametricSurfaceSampler: Sendable {
                     throw SpaceParametricSurfaceSamplingError.cancelled
                 }
                 let uValue = uCoordinates[column]
-                let evaluation = definition.evaluate(
-                    uValue: uValue,
-                    vValue: vValue,
-                    using: evaluator
-                )
+                let evaluation = evaluate(uValue, vValue)
                 if case .componentFailure(_, let result) = evaluation,
                    let failure = spaceSamplingFailure(in: [result]) {
                     throw SpaceParametricSurfaceSamplingError.evaluationFailure(failure)
@@ -391,6 +491,7 @@ public struct SpaceParametricSurfaceSampler: Sendable {
         }
 
         var indices: [UInt32] = []
+        var unstitched = 0
         indices.reserveCapacity(subdivisions * subdivisions * 6)
         for row in 0..<subdivisions {
             if cancellation.isCancelled { throw SpaceParametricSurfaceSamplingError.cancelled }
@@ -401,6 +502,12 @@ public struct SpaceParametricSurfaceSampler: Sendable {
                 let upperLeft = grid[(row + 1) * side + column]
                 guard lowerLeft != .max, lowerRight != .max,
                       upperRight != .max, upperLeft != .max else { continue }
+                // A regular-grid cell may straddle a seam even if every vertex is valid.
+                // Keep it open instead of interpolating a fictitious wall between pieces.
+                guard branches[column] == branches[column + 1] else {
+                    unstitched += 1
+                    continue
+                }
                 indices.append(contentsOf: [lowerLeft, lowerRight, upperRight, lowerLeft, upperRight, upperLeft])
             }
         }
@@ -413,7 +520,8 @@ public struct SpaceParametricSurfaceSampler: Sendable {
             vRange: vRange,
             gridSideLength: side,
             omittedParameterSamples: omitted,
-            sourceText: definition.sourceText
+            unstitchedBranchCells: unstitched,
+            sourceText: sourceText
         )
     }
 }

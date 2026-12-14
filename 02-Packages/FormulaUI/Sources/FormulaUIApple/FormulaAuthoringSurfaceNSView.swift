@@ -20,7 +20,23 @@ final class FormulaAuthoringSurfaceNSView: NSView {
     private var onExtendSelection: ((FormulaHorizontalDirection) -> Void)?
     private var onDeleteForward: (() -> Void)?
 
+    var focusesOnMount = false
+    private var didRequestInitialFocus = false
+    private var onPhysicalKey: ((NSEvent) -> Bool)?
+
     override var acceptsFirstResponder: Bool { true }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard focusesOnMount, !didRequestInitialFocus, let mountedWindow = window else { return }
+        didRequestInitialFocus = true
+        // SwiftUI may finish installing view responders after this callback.
+        DispatchQueue.main.async { [weak self, weak mountedWindow] in
+            guard let self, let mountedWindow, self.window === mountedWindow,
+                  mountedWindow.firstResponder !== self, self.isCurrentLayout else { return }
+            mountedWindow.makeFirstResponder(self)
+        }
+    }
 
     func update(
         layout: CoreTextFormulaLayout,
@@ -34,7 +50,8 @@ final class FormulaAuthoringSurfaceNSView: NSView {
         onVerticalMove: @escaping (FormulaVerticalDirection) -> Void,
         onSelectAll: @escaping () -> Void,
         onExtendSelection: @escaping (FormulaHorizontalDirection) -> Void,
-        onDeleteForward: @escaping () -> Void
+        onDeleteForward: @escaping () -> Void,
+        onPhysicalKey: ((NSEvent) -> Bool)? = nil
     ) {
         self.layout = layout
         self.formulaBasis = formulaBasis
@@ -48,6 +65,7 @@ final class FormulaAuthoringSurfaceNSView: NSView {
         self.onSelectAll = onSelectAll
         self.onExtendSelection = onExtendSelection
         self.onDeleteForward = onDeleteForward
+        self.onPhysicalKey = onPhysicalKey
         let height = max(58, layout.plan.bounds.size.height + 24)
         setFrameSize(NSSize(width: max(600, layout.plan.bounds.size.width + 32), height: height))
         needsDisplay = true
@@ -91,6 +109,7 @@ final class FormulaAuthoringSurfaceNSView: NSView {
 
     override func keyDown(with event: NSEvent) {
         guard isCurrentLayout else { return }
+        if onPhysicalKey?(event) == true { return }
         if event.modifierFlags.contains(.command), event.charactersIgnoringModifiers?.lowercased() == "a" {
             onSelectAll?()
             return
@@ -109,6 +128,10 @@ final class FormulaAuthoringSurfaceNSView: NSView {
         if event.keyCode == 124 { onEvent?(.moveHorizontal(.right)); return }
         if event.keyCode == 126 { onVerticalMove?(.up); return }
         if event.keyCode == 125 { onVerticalMove?(.down); return }
+        if onPhysicalKey != nil && !event.modifierFlags.intersection([.command, .control]).isEmpty {
+            super.keyDown(with: event)
+            return
+        }
         if event.keyCode == 36 { onEvent?(.boundary(.enter)); return }
         guard let characters = event.characters, !characters.isEmpty else { return }
         for character in characters {

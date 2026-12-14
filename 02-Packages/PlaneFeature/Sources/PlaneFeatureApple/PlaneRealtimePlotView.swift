@@ -273,6 +273,8 @@ public final class PlaneRealtimePlotModel: ObservableObject {
     @Published public private(set) var workspaceDraftCurve: CanvasProjectedCurve?
     @Published private(set) var workspaceDraftRegion: PlaneWorkspaceRegion?
     @Published private var committedPlaneRegion: PlaneWorkspaceRegion?
+    @Published private var committedPiecewise: PlaneKeyboardPiecewiseCurve?
+    var workspaceHasPiecewiseCurve: Bool { curveAuthoringMode == .explicit && committedPiecewise != nil }
     var workspaceRegion: PlaneWorkspaceRegion? { curveAuthoringMode == .explicit ? committedPlaneRegion : nil }
     static func realDegeneracyLabel(_ region: PlaneWorkspaceRegion?) -> String? {
         switch region?.realDegeneracy {
@@ -284,8 +286,10 @@ public final class PlaneRealtimePlotModel: ObservableObject {
     var keyboardDiagnostics: PlaneKeyboardDiagnostics?
     private var keyboardOrigin = "screen"
     private var workspaceDraftBase: PlaneFunctionDefinitionHost?
+    private var workspaceDraftEditorBase: PlaneFunctionDefinitionHost?
     private var initialFormulaOverrides: [PlaneCurveAuthoringComponent: Formula] = [:]
     private var committedLayouts: [PlaneCurveAuthoringComponent: CoreTextFormulaLayout] = [:]
+    private var parametricDisplayCache: (basis: [FormulaBasis], notation: Formula, layout: CoreTextFormulaLayout?)?
     private var workspaceDraftTask: Task<Void, Never>?
     private var workspaceDraftGeneration = UUID()
     private var workspaceDraftTaskGeneration: UUID?
@@ -512,6 +516,9 @@ public final class PlaneRealtimePlotModel: ObservableObject {
         if case .supported(let value)=Self.regionRoute(formula,in:scope) { initialRegion=value }
         else { initialRegion=nil }
         committedPlaneRegion=initialRegion
+        let initialPiecewise = Self.isPiecewiseFormula(formula)
+            ? try PlaneKeyboardPiecewiseCurve(formula, scope: scope, parameter: x) : nil
+        committedPiecewise = initialPiecewise
         let initialStatus = Self.realDegeneracyLabel(initialRegion) ??
             (initialRegion != nil ? "集合" : (formula.content.isEmpty ? "请先输入公式" : "sampling"))
         host = try PlaneFunctionDefinitionHost(
@@ -526,7 +533,7 @@ public final class PlaneRealtimePlotModel: ObservableObject {
             metrics: metrics,
             layoutRequest: request,
             externalSymbols: Set(explicitSliderSymbols.values.map(\.declarationIdentity)),
-            initialRegionNotationOnly: initialRegion != nil
+            initialRegionNotationOnly: initialRegion != nil || initialPiecewise != nil
         )
         componentHosts[.explicitFunction] = host
         baseAuthoringScopes[.explicit] = explicitBaseScope
@@ -602,6 +609,8 @@ public final class PlaneRealtimePlotModel: ObservableObject {
         graphStatus = initialStatus
         if mode != .explicit {
             selectCurveAuthoringMode(mode)
+        } else if committedPiecewise != nil {
+            rescheduleCurrentCurve()
         } else if initialRegion == nil,let initialDefinitionBasis = host.functionDefinitionBasis {
             activeSamplingDefinitionBasis = initialDefinitionBasis
             let requestGeneration = beginSamplingRequestGeneration()
@@ -644,12 +653,12 @@ public final class PlaneRealtimePlotModel: ObservableObject {
         let editing = isEditingWorkspaceFormula
         if editing, !commitWorkspaceDraft(queueIfSampling: true, afterCommit: { [weak self] in
             self?.selectCurveAuthoringComponent(component)
-            self?.beginWorkspaceDraft()
+            self?.beginWorkspaceDraft(presentsWholeParametric: false)
         }) { return }
         do {
             try ensureComponentHost(component)
             activateAuthoringComponent(component, refreshesParameterRangeDrafts: false)
-            if editing { beginWorkspaceDraft() }
+            if editing { beginWorkspaceDraft(presentsWholeParametric: false) }
         } catch {
             keyboardFeedback = "Could not prepare Formula input: \(error)"
         }
@@ -675,7 +684,7 @@ public final class PlaneRealtimePlotModel: ObservableObject {
             parameterRangeUpperText = Self.rangeText(requested.upperBound)
             rescheduleCurrentCurve()
             if let base = workspaceDraftBase,
-               host.currentEditingFormula.content != base.currentEditingFormula.content {
+               host.currentEditingFormula.content != (workspaceDraftEditorBase ?? base).currentEditingFormula.content {
                 scheduleWorkspacePreview()
             } else {
                 authoringStatus = "Range updated"
@@ -722,21 +731,11 @@ public final class PlaneRealtimePlotModel: ObservableObject {
             parameterSymbols[mode] = parameter
         }
 
-        let notation: [FormulaNode] = switch component {
-        case .explicitFunction:
-            [.symbol("x")]
-        case .parametricX:
-            [.cosine(argument: [.symbol("t")])]
-        case .parametricY:
-            [.sine(argument: [.symbol("t")])]
-        case .polarRadius:
-            [.number("1")]
-        }
         let formula: Formula
         if let initialFormula = initialFormulaOverrides[component] {
             formula = initialFormula
         } else {
-            formula = try Formula(content: notation)
+            formula = try Formula(content: [])
         }
         let identity = FunctionDefinitionIdentity(rawValue: UUID())
         let authoringID = "\(workspaceObjectID.uuidString)-\(component.rawValue)"
@@ -836,12 +835,13 @@ public final class PlaneRealtimePlotModel: ObservableObject {
     }
 
     private func cacheActiveHost() {
-        componentHosts[activeAuthoringComponent] = host
+        componentHosts[activeAuthoringComponent] =
+            workspaceDraftEditorBase != nil ? (workspaceDraftBase ?? host) : host
     }
 
     private func samplingSource() -> (input: PlaneFunctionDownstreamInput, basis: FunctionDefinitionBasis)? {
-        guard workspaceRegion == nil else { return nil }
-        return samplingSource(overridingActiveHost: host)
+        guard workspaceRegion == nil, !workspaceHasPiecewiseCurve else { return nil }
+        return samplingSource(overridingActiveHost: workspaceDraftEditorBase != nil ? (workspaceDraftBase ?? host) : host)
     }
 
     private func samplingSource(
@@ -902,6 +902,10 @@ public final class PlaneRealtimePlotModel: ObservableObject {
     private func rescheduleCurrentCurve() {
         cacheActiveHost()
         let requestGeneration = beginSamplingRequestGeneration()
+        if workspaceHasPiecewiseCurve, let piecewise = committedPiecewise {
+            scheduleCommittedPiecewise(piecewise, requestGeneration: requestGeneration)
+            return
+        }
         guard let source = samplingSource() else {
             formulaRetainsAcceptedDefinition = false
             graphStatus = Self.realDegeneracyLabel(workspaceRegion) ?? (workspaceRegion == nil ? "incomplete curve definition" : "集合")
@@ -956,11 +960,20 @@ public final class PlaneRealtimePlotModel: ObservableObject {
             switch result {
             case .preview(let text):
                 authoringStatus = "Typing: \(text)"
+                if isEditingWorkspaceFormula, Self.isPiecewiseFormula(host.currentEditingFormula) {
+                    scheduleWorkspacePreview()
+                }
                 return
             case .compositionPreview(let text):
                 authoringStatus = "Composing: \(text)"
                 return
-            case .compositionCleared, .runCleared:
+            case .runCleared:
+                authoringStatus = "Ready"
+                if isEditingWorkspaceFormula, Self.isPiecewiseFormula(host.currentEditingFormula) {
+                    scheduleWorkspacePreview()
+                }
+                return
+            case .compositionCleared:
                 authoringStatus = "Ready"
                 return
             case .proposal:
@@ -1027,7 +1040,9 @@ public final class PlaneRealtimePlotModel: ObservableObject {
         }
         // Plane compares two written expressions in one editable row. Structured
         // comparison templates remain available to other authoring hosts.
-        if usesWorkspaceDrafts, curveAuthoringMode == .explicit, case .insertComparison(let relation) = intent {
+        if usesWorkspaceDrafts,
+           curveAuthoringMode == .explicit || PlaneParametricTemplateInput.recognizes(host.currentEditingFormula),
+           case .insertComparison(let relation) = intent {
             send(.explicitVirtualKey(.insertTypedOperation(relation.notationOperator)))
             return
         }
@@ -1161,7 +1176,7 @@ public final class PlaneRealtimePlotModel: ObservableObject {
 
     func restoreFormulaHistory(undo: Bool) {
         if let base = workspaceDraftBase {
-            guard host.moveWorkspaceEditingHistory(undo: undo, from: base) else { return }
+            guard host.moveWorkspaceEditingHistory(undo: undo, from: workspaceDraftEditorBase ?? base) else { return }
             formulaBasis = host.currentEditingFormula.basis
             commitWhenReady = false
             afterDeferredCommit = nil
@@ -1179,6 +1194,11 @@ public final class PlaneRealtimePlotModel: ObservableObject {
         formulaBasis = formula.basis
         cacheActiveHost()
         keyboardFeedback = undo ? "Undone" : "Redone"
+        if curveAuthoringMode == .explicit, committedPiecewise != nil || Self.isPiecewiseFormula(formula) {
+            committedPiecewise = try? PlaneKeyboardPiecewiseCurve(formula, scope: host.scope, parameter: x)
+            rescheduleCurrentCurve()
+            return
+        }
         if let definitionBasis = host.functionDefinitionBasis {
             if previousDefinition != definitionBasis {
                 if curveAuthoringMode != .explicit {
@@ -1288,6 +1308,11 @@ public final class PlaneRealtimePlotModel: ObservableObject {
         viewConfiguration = configuration
         if isEditingWorkspaceFormula { scheduleWorkspacePreview() }
         if curveAuthoringMode == .explicit { explicitViewport = configuration }
+        if workspaceHasPiecewiseCurve {
+            installFrame(status: graphStatus)
+            rescheduleCurrentCurve()
+            return
+        }
         guard let source = samplingSource() else {
             let generation = beginSamplingRequestGeneration()
             finishSamplingRequest(generation)
@@ -1956,8 +1981,10 @@ public final class PlaneRealtimePlotModel: ObservableObject {
         return budget
     }
 
-    private func capability(revision: UInt64, delay: TimeInterval) -> SamplingEvaluationCapability {
-        let constants = sliderBindingsByMode[curveAuthoringMode] ?? [:]
+    private func capability(
+        revision: UInt64, delay: TimeInterval, authoringMode: PlaneCurveAuthoringMode? = nil
+    ) -> SamplingEvaluationCapability {
+        let constants = sliderBindingsByMode[authoringMode ?? curveAuthoringMode] ?? [:]
         if delay == 0 {
             return PlaneScalarSamplingAdapter(revision: revision, constantBindings: constants).capability
         }
@@ -2160,9 +2187,59 @@ public final class PlaneRealtimePlotModel: ObservableObject {
         return layout
     }
 
-    public func beginWorkspaceDraft() {
+    /// A presentation projection, not a second authored definition. The two component
+    /// formulas remain authoritative for curve evaluation, separate editing and archives.
+    func committedWorkspaceDisplayNotation() -> Formula? {
+        guard curveAuthoringMode == .parametric else { return committedNotation(for: activeAuthoringComponent) }
+        guard let x = committedNotation(for: .parametricX), let y = committedNotation(for: .parametricY),
+              !x.content.isEmpty, !y.content.isEmpty else { return nil }
+        let basis = [x.basis, y.basis]
+        if let cache = parametricDisplayCache, cache.basis == basis { return cache.notation }
+        guard let template = try? FormulaTemplate(kind: .parametric(dimensions: 2), branches: [
+            .init(.component(0), content: x.content), .init(.component(1), content: y.content)
+        ]), let notation = try? Formula(content: [.template(template)]) else { return nil }
+        parametricDisplayCache = (basis, notation, nil)
+        return notation
+    }
+
+    func committedWorkspaceDisplayLayout() -> CoreTextFormulaLayout? {
+        guard curveAuthoringMode == .parametric else { return committedLayout(for: activeAuthoringComponent) }
+        guard let notation = committedWorkspaceDisplayNotation() else { return nil }
+        if let layout = parametricDisplayCache?.layout { return layout }
+        let layout = try? metrics.makeLayout {
+            try FormulaLayoutEngine.makePlan(for: notation, metrics: $0, request: layoutRequest)
+        }
+        parametricDisplayCache?.layout = layout
+        return layout
+    }
+
+    var committedParametricRangeSuffix: String? {
+        guard curveAuthoringMode == .parametric, let range = workspaceParameterDomain else { return nil }
+        return ",  \(Self.rangeText(range.lowerBound)) ≤ t ≤ \(Self.rangeText(range.upperBound))"
+    }
+
+    public func beginWorkspaceDraft(presentsWholeParametric: Bool = true) {
         guard usesWorkspaceDrafts, workspaceDraftBase == nil else { return }
         workspaceDraftBase = host
+        workspaceDraftEditorBase = nil
+        if presentsWholeParametric, curveAuthoringMode == .parametric,
+           let notation = committedWorkspaceDisplayNotation(),
+           let x = committedNotation(for: .parametricX),
+           let parameter = parameterSymbols[.parametric],
+           let position = try? notation.position(at: FormulaAddress(
+               path: [.item(0), .templateBranch(.component(0))], location: .sequenceGap(x.content.count)
+           )),
+           let editor = try? PlaneFunctionDefinitionHost(
+               projection: notation, scope: host.scope, parameter: parameter, domainCondition: nil,
+               functionIdentity: host.functionIdentity, sessionIdentity: host.sessionIdentity, objectIdentity: host.objectIdentity,
+               metrics: metrics, layoutRequest: layoutRequest, initialSelection: .caret(position),
+               externalSymbols: host.externalSymbols, initialRegionNotationOnly: true
+           ) {
+            workspaceDraftEditorBase = editor
+            host = editor
+            formulaBasis = editor.currentEditingFormula.basis
+            installFrame(status: graphStatus)
+        }
         authoringStatus = "Edit formula"
         isEditingWorkspaceFormula = true
     }
@@ -2239,18 +2316,199 @@ public final class PlaneRealtimePlotModel: ObservableObject {
         return result
     }
 
+    private func resolveWorkspaceParametricTemplate(
+        _ template: FormulaTemplate
+    ) throws -> (x: PlaneFunctionDefinitionHost, y: PlaneFunctionDefinitionHost) {
+        guard case .parametric(2) = template.kind,
+              let xNodes = template.content(for: .component(0)), !xNodes.isEmpty,
+              let yNodes = template.content(for: .component(1)), !yNodes.isEmpty else {
+            throw PlaneFunctionDefinitionHostError.initialFormulaDoesNotInterpret
+        }
+        try ensureComponentHost(.parametricX)
+        try ensureComponentHost(.parametricY)
+        guard let scope = authoringScopes[.parametric], let parameter = parameterSymbols[.parametric],
+              let oldX = componentHosts[.parametricX], let oldY = componentHosts[.parametricY] else {
+            throw PlaneFunctionDefinitionHostError.initialFormulaDoesNotInterpret
+        }
+        let external = Set((sliderSymbolsByMode[.parametric] ?? [:]).values.map { $0.declarationIdentity })
+        func resolve(_ nodes: [FormulaNode], using old: PlaneFunctionDefinitionHost) throws -> PlaneFunctionDefinitionHost {
+            try PlaneFunctionDefinitionHost(
+                projection: Formula(content: nodes), scope: scope, parameter: parameter,
+                domainCondition: nil, functionIdentity: old.functionIdentity,
+                sessionIdentity: old.sessionIdentity, objectIdentity: old.objectIdentity,
+                metrics: metrics, layoutRequest: layoutRequest, externalSymbols: external
+            )
+        }
+        return (try resolve(xNodes, using: oldX), try resolve(yNodes, using: oldY))
+    }
+
+    private func commitWorkspaceParametricTemplate(
+        _ formula: Formula, restoring base: PlaneFunctionDefinitionHost
+    ) -> Bool {
+        do {
+            let input = try PlaneParametricTemplateInput(formula)
+            let (nextX, nextY) = try resolveWorkspaceParametricTemplate(input.template)
+            // Publish only after both components resolve in the same parameter scope.
+            componentHosts[activeAuthoringComponent] = base
+            componentHosts[.parametricX] = nextX
+            componentHosts[.parametricY] = nextY
+            host = nextX
+            curveAuthoringMode = .parametric
+            activeAuthoringComponent = .parametricX
+            formulaBasis = host.currentEditingFormula.basis
+            if let selectedDomain = input.domain ?? parameterDomains[.parametric] {
+                parameterDomains[.parametric] = selectedDomain
+                domain = selectedDomain
+                parameterRangeLowerText = Self.rangeText(selectedDomain.lowerBound)
+                parameterRangeUpperText = Self.rangeText(selectedDomain.upperBound)
+                parameterRangeError = nil
+            }
+            workspaceDraftBase = nil
+            workspaceDraftEditorBase = nil
+            isEditingWorkspaceFormula = false
+            invalidateWorkspacePreview()
+            curveRevisions[.parametric, default: 0] &+= 1
+            rescheduleCurrentCurve()
+            return true
+        } catch {
+            keyboardFeedback = Self.parametricInputStatus(error)
+            authoringStatus = keyboardFeedback
+            return false
+        }
+    }
+
+    private static func parametricInputStatus(_ error: Error) -> String {
+        switch error {
+        case PlaneParametricTemplateInput.Failure.openRangeUnsupported:
+            return "逗号后的范围目前只支持闭区间，例如 0≤t≤2π"
+        case PlaneParametricTemplateInput.Failure.invalidRange:
+            return "请在逗号后补全 t 的两个范围端点，例如 0≤t≤2π"
+        default:
+            return "参数方程需要两个关于 t 的完整实数表达式"
+        }
+    }
+
+    private static func isPiecewiseFormula(_ formula: Formula) -> Bool {
+        PlaneKeyboardPiecewiseCurve.recognizes(formula)
+    }
+
+    private func piecewiseStatus(for error: Error) -> String {
+        switch error {
+        case PlaneKeyboardPiecewiseCurve.Failure.invalidValue(let row):
+            "第 \(row + 1) 段需要完整的 x 表达式"
+        case PlaneKeyboardPiecewiseCurve.Failure.invalidInterval(let row):
+            "第 \(row + 1) 段需要 x 的区间，例如 x<1"
+        case PlaneKeyboardPiecewiseCurve.Failure.overlap(let first, let second):
+            "第 \(first + 1) 段和第 \(second + 1) 段的定义域重叠"
+        default: "无法绘制这个分段函数"
+        }
+    }
+
+    private func scheduleCommittedPiecewise(_ piecewise: PlaneKeyboardPiecewiseCurve, requestGeneration: UInt64) {
+        let previousBasis = activeSamplingDefinitionBasis
+        activeSamplingDefinitionBasis = nil
+        currentTicket = nil
+        formulaRetainsAcceptedDefinition = false
+        formulaGraphBarrier.removeDefinition()
+        let configuration = viewConfiguration
+        let identity = workspaceObjectID
+        let capability = capability(revision: 1, delay: 0)
+        guard let domain = try? requestedSamplingDomain(for: configuration) else {
+            finishSamplingRequest(requestGeneration)
+            return
+        }
+        let cancellation = SamplingCancellation()
+        samplingRequestTask = Task { [weak self] in
+            guard let self else { return }
+            defer { self.finishSamplingRequest(requestGeneration) }
+            if let previousBasis { try? await self.coordinator.removeFunction(basedOn: previousBasis) }
+            guard self.isLatestSamplingRequest(requestGeneration), !Task.isCancelled else { return }
+            let candidate = await withTaskCancellationHandler {
+                await Task.detached {
+                    try? piecewise.projected(domain: domain, viewport: configuration.viewport, identity: identity,
+                        revision: requestGeneration, capability: capability, cancellation: cancellation)
+                }.value
+            } onCancel: { cancellation.cancel() }
+            guard self.isLatestSamplingRequest(requestGeneration), self.workspaceHasPiecewiseCurve,
+                  self.viewConfiguration.basis == configuration.basis, !Task.isCancelled else { return }
+            self.graphStatus = candidate == nil ? "无法采样分段函数" : "分段函数"
+            let empty = try? CanvasCurveProjector.project(CanvasCurvePresentation(
+                sourceBasis: nil, status: .noGraph, segments: [], diagnostics: [], viewport: configuration.viewport
+            ))
+            self.installFrame(curve: candidate ?? empty, status: self.graphStatus)
+        }
+    }
+
+    private func schedulePiecewiseDraftPreview(_ piecewise: PlaneKeyboardPiecewiseCurve) {
+        let generation = workspaceDraftGeneration
+        let configuration = viewConfiguration
+        guard let domain = try? requestedSamplingDomain(for: configuration) else { return }
+        let capability = capability(revision: 1, delay: 0)
+        let cancellation = SamplingCancellation()
+        setWorkspaceDraftSampling(true)
+        workspaceDraftTaskGeneration = generation
+        workspaceDraftTask = Task { [weak self] in
+            defer {
+                if let self, self.workspaceDraftTaskGeneration == generation {
+                    self.workspaceDraftTask = nil
+                    self.workspaceDraftTaskGeneration = nil
+                    self.setWorkspaceDraftSampling(false)
+                }
+            }
+            let candidate = await withTaskCancellationHandler {
+                await Task.detached {
+                    try? piecewise.projected(domain: domain, viewport: configuration.viewport, identity: generation,
+                        revision: 0, capability: capability, cancellation: cancellation)
+                }.value
+            } onCancel: { cancellation.cancel() }
+            guard let self, !Task.isCancelled, self.isEditingWorkspaceFormula,
+                  self.workspaceDraftGeneration == generation,
+                  self.viewConfiguration.basis == configuration.basis else { return }
+            self.workspaceDraftCurve = candidate
+            if candidate == nil {
+                self.authoringStatus = "无法预览分段函数"
+            } else if let issue = piecewise.firstDraftIssue {
+                self.authoringStatus = "预览 \(piecewise.branchCount) 段；" + self.piecewiseStatus(for: issue)
+            } else {
+                self.authoringStatus = "回车确认分段函数"
+            }
+        }
+    }
+
     private func applyWorkspaceDraft(queueIfSampling:Bool,afterCommit:(()->Void)?) -> Bool {
         guard let base = workspaceDraftBase else { return true }
         send(.boundary(.enter))
-        guard host.currentEditingFormula.content != base.currentEditingFormula.content else {
+        guard host.currentEditingFormula.content != (workspaceDraftEditorBase ?? base).currentEditingFormula.content else {
             cancelWorkspaceDraft()
             return true
+        }
+        if PlaneParametricTemplateInput.recognizes(host.currentEditingFormula) {
+            return commitWorkspaceParametricTemplate(host.currentEditingFormula, restoring: base)
+        }
+        if curveAuthoringMode == .explicit, Self.isPiecewiseFormula(host.currentEditingFormula) {
+            do {
+                committedPiecewise = try PlaneKeyboardPiecewiseCurve(host.currentEditingFormula, scope: host.scope, parameter: x)
+                committedPlaneRegion = nil
+                workspaceDraftBase = nil
+                workspaceDraftEditorBase = nil
+                isEditingWorkspaceFormula = false
+                invalidateWorkspacePreview()
+                authoringStatus = "分段函数已确认"
+                rescheduleCurrentCurve()
+                return true
+            } catch {
+                authoringStatus = piecewiseStatus(for: error)
+                keyboardFeedback = authoringStatus
+                return false
+            }
         }
         if curveAuthoringMode == .explicit {
             switch Self.regionRoute(host.currentEditingFormula,in:host.scope) {
             case .supported(let region):
                 committedPlaneRegion=region
-                workspaceDraftBase=nil
+                committedPiecewise=nil
+                workspaceDraftBase = nil
+                workspaceDraftEditorBase = nil
                 isEditingWorkspaceFormula=false
                 invalidateWorkspacePreview()
                 authoringStatus=region.isEmptyComplexMagnitude ? "复模集合：空集" :
@@ -2279,8 +2537,12 @@ public final class PlaneRealtimePlotModel: ObservableObject {
             authoringStatus = "Could not apply formula"
             return false
         }
-        if curveAuthoringMode == .explicit { committedPlaneRegion=nil }
+        if curveAuthoringMode == .explicit {
+            committedPlaneRegion = nil
+            committedPiecewise = nil
+        }
         workspaceDraftBase = nil
+        workspaceDraftEditorBase = nil
         isEditingWorkspaceFormula = false
         if curveAuthoringMode != .explicit {
             curveRevisions[curveAuthoringMode, default: 0] &+= 1
@@ -2296,6 +2558,7 @@ public final class PlaneRealtimePlotModel: ObservableObject {
         invalidateWorkspacePreview()
         host = base
         workspaceDraftBase = nil
+        workspaceDraftEditorBase = nil
         formulaBasis = host.currentEditingFormula.basis
         cacheActiveHost()
         isEditingWorkspaceFormula = false
@@ -2366,6 +2629,16 @@ public final class PlaneRealtimePlotModel: ObservableObject {
         case "[": receiveKeyboardIntent(.insertGroup(.brackets))
         case "{": receiveKeyboardIntent(.insertGroup(.braces))
         case ")", "]", "}": send(.moveHorizontal(.right))
+        case ",", "，":
+            guard PlaneParametricTemplateInput.recognizes(host.currentEditingFormula) else { return false }
+            if host.currentEditingFormula.content.count == 1 {
+                send(.boundary(.tap))
+                let formula = host.currentEditingFormula
+                if let edge = try? formula.position(at: FormulaAddress(location: .sequenceGap(1))) {
+                    installFormulaSelection(.caret(edge))
+                }
+            }
+            send(.explicitVirtualKey(.insertOperation(",")))
         case "=": receiveKeyboardIntent(.insertComparison(.equal))
         case "<": receiveKeyboardIntent(.insertComparison(.lessThan))
         case ">": receiveKeyboardIntent(.insertComparison(.greaterThan))
@@ -2480,12 +2753,27 @@ public final class PlaneRealtimePlotModel: ObservableObject {
         let queuedCommit = commitWhenReady
         let completion = afterDeferredCommit
         invalidateWorkspacePreview()
-        guard let base = workspaceDraftBase,
-              host.currentEditingFormula.content != base.currentEditingFormula.content else {
+        let editingPiecewise = curveAuthoringMode == .explicit && Self.isPiecewiseFormula(host.currentEditingFormula)
+        let visibleFormula = editingPiecewise ? host.projectedDraftFormula() : host.currentEditingFormula
+        guard let base = workspaceDraftBase, let visibleFormula,
+              visibleFormula.content != (workspaceDraftEditorBase ?? base).currentEditingFormula.content else {
             authoringStatus = "Edit formula"
             return
         }
-        if curveAuthoringMode == .explicit {
+        if editingPiecewise {
+            do {
+                let piecewise = try PlaneKeyboardPiecewiseCurve(previewing: visibleFormula, scope: host.scope, parameter: x)
+                if piecewise.branchCount == 0 {
+                    authoringStatus = piecewise.firstDraftIssue.map { piecewiseStatus(for: $0) } ?? "填好一段的式子和范围即可预览"
+                } else {
+                    schedulePiecewiseDraftPreview(piecewise)
+                }
+            } catch {
+                authoringStatus = piecewiseStatus(for: error)
+            }
+            return
+        }
+        if curveAuthoringMode == .explicit, !PlaneParametricTemplateInput.recognizes(host.currentEditingFormula) {
             switch Self.regionRoute(host.currentEditingFormula,in:host.scope) {
             case .supported(let region):
                 workspaceDraftRegion=region
@@ -2508,7 +2796,30 @@ public final class PlaneRealtimePlotModel: ObservableObject {
         var candidateHost = host
         let previewResolution = candidateHost.resolveCurrentEditingFormula()
         let previewSource: (input: PlaneFunctionDownstreamInput, basis: FunctionDefinitionBasis)?
-        if case .definitionAccepted? = previewResolution {
+        var previewMode = curveAuthoringMode
+        var inlineDomain: SamplingDomain?
+        let notation = host.currentEditingFormula
+        if PlaneParametricTemplateInput.recognizes(notation) {
+            let submitted: PlaneParametricTemplateInput
+            do { submitted = try PlaneParametricTemplateInput(notation) }
+            catch { authoringStatus = Self.parametricInputStatus(error); return }
+            guard let leading = try? resolveWorkspaceParametricTemplate(submitted.template),
+                  let xInput = leading.x.downstreamInput, let yInput = leading.y.downstreamInput,
+                  let t = parameterSymbols[.parametric] else {
+                authoringStatus = "补全两个关于 t 的分量即可预览"
+                return
+            }
+            let input = PlaneFunctionDownstreamInput(
+                functionIdentity: .init(rawValue: workspaceDraftGeneration),
+                definition: .parametric(x: xInput.output, y: yInput.output),
+                parameter: t,
+                domainCondition: Self.combinedCondition(xInput.domainCondition, yInput.domainCondition),
+                sourceRevision: 0
+            )
+            previewSource = (input, input.definitionBasis)
+            previewMode = .parametric
+            inlineDomain = submitted.domain
+        } else if case .definitionAccepted? = previewResolution {
             previewSource = samplingSource(overridingActiveHost: candidateHost)
         } else if previewResolution == nil,
                   case .expression(let interpretation) = host.currentEditingFormula.interpret(as: .expression, in: host.scope),
@@ -2533,7 +2844,8 @@ public final class PlaneRealtimePlotModel: ObservableObject {
             previewSource = nil
         }
         guard let candidate = previewSource,
-              let requestDomain = try? requestedSamplingDomain(for: viewConfiguration) else {
+              let requestDomain = inlineDomain ?? (previewMode != curveAuthoringMode
+                ? parameterDomains[previewMode] : (try? requestedSamplingDomain(for: viewConfiguration))) else {
             authoringStatus = candidateHost.candidateStatus.isIncomplete
                 ? "Complete the formula to preview" : "Formula cannot be plotted"
             return
@@ -2548,7 +2860,7 @@ public final class PlaneRealtimePlotModel: ObservableObject {
         )
         let configuration = viewConfiguration
         let samplingViewport = samplingViewport(for: configuration)
-        let capability = capability(revision: 1, delay: 0)
+        let capability = capability(revision: 1, delay: 0, authoringMode: previewMode)
         let preview = PlaneLiveFunctionSamplingCoordinator()
         let prior = workspaceDraftTask
         let quality = SamplingQuality.interactivePreview

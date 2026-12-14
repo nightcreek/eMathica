@@ -25,6 +25,8 @@ public struct FormulaAuthoringSurface: NSViewRepresentable {
     public let onSelectAll: () -> Void
     public let onExtendSelection: (FormulaHorizontalDirection) -> Void
     public let onDeleteForward: () -> Void
+    private let focusesOnMount: Bool
+    private let onPhysicalKey: ((NSEvent) -> Bool)?
 
     public init(
         layout: CoreTextFormulaLayout,
@@ -38,7 +40,9 @@ public struct FormulaAuthoringSurface: NSViewRepresentable {
         onVerticalMove: @escaping (FormulaVerticalDirection) -> Void,
         onSelectAll: @escaping () -> Void,
         onExtendSelection: @escaping (FormulaHorizontalDirection) -> Void,
-        onDeleteForward: @escaping () -> Void
+        onDeleteForward: @escaping () -> Void,
+        focusesOnMount: Bool = false,
+        onPhysicalKey: ((NSEvent) -> Bool)? = nil
     ) {
         self.layout = layout
         self.formulaBasis = formulaBasis
@@ -52,10 +56,13 @@ public struct FormulaAuthoringSurface: NSViewRepresentable {
         self.onSelectAll = onSelectAll
         self.onExtendSelection = onExtendSelection
         self.onDeleteForward = onDeleteForward
+        self.focusesOnMount = focusesOnMount
+        self.onPhysicalKey = onPhysicalKey
     }
 
     public func makeNSView(context: Context) -> NSView {
         let view = FormulaAuthoringSurfaceNSView()
+        view.focusesOnMount = focusesOnMount
         update(view)
         return view
     }
@@ -78,7 +85,8 @@ public struct FormulaAuthoringSurface: NSViewRepresentable {
             onVerticalMove: onVerticalMove,
             onSelectAll: onSelectAll,
             onExtendSelection: onExtendSelection,
-            onDeleteForward: onDeleteForward
+            onDeleteForward: onDeleteForward,
+            onPhysicalKey: onPhysicalKey
         )
     }
 }

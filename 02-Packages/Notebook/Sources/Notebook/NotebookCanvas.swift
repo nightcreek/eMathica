@@ -629,13 +629,18 @@ public struct NotebookMediaMetadata: Hashable, Codable, Sendable {
     public let originalHeight: Double?
     public let mediaType: String?
     public let title: String?
-    public init(originalWidth: Double? = nil, originalHeight: Double? = nil, mediaType: String? = nil, title: String? = nil) throws {
+    /// One-based page selection for a rendered PDF object. Nil means the original default page.
+    public let pdfPageNumber: Int?
+    public init(originalWidth: Double? = nil, originalHeight: Double? = nil,
+                mediaType: String? = nil, title: String? = nil, pdfPageNumber: Int? = nil) throws {
         guard originalWidth.map({ $0.isFinite && $0 > 0 }) ?? true,
               originalHeight.map({ $0.isFinite && $0 > 0 }) ?? true else { throw NotebookCanvasError.invalidGeometry }
-        self.originalWidth = originalWidth; self.originalHeight = originalHeight; self.mediaType = mediaType; self.title = title
+        guard pdfPageNumber.map({ $0 > 0 }) ?? true else { throw NotebookCanvasError.invalidGeometry }
+        self.originalWidth = originalWidth; self.originalHeight = originalHeight
+        self.mediaType = mediaType; self.title = title; self.pdfPageNumber = pdfPageNumber
     }
 
-    private enum CodingKeys: String, CodingKey { case originalWidth, originalHeight, mediaType, title }
+    private enum CodingKeys: String, CodingKey { case originalWidth, originalHeight, mediaType, title, pdfPageNumber }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -643,10 +648,11 @@ public struct NotebookMediaMetadata: Hashable, Codable, Sendable {
             try self.init(originalWidth: values.decodeIfPresent(Double.self, forKey: .originalWidth),
                           originalHeight: values.decodeIfPresent(Double.self, forKey: .originalHeight),
                           mediaType: values.decodeIfPresent(String.self, forKey: .mediaType),
-                          title: values.decodeIfPresent(String.self, forKey: .title))
+                          title: values.decodeIfPresent(String.self, forKey: .title),
+                          pdfPageNumber: values.decodeIfPresent(Int.self, forKey: .pdfPageNumber))
         } catch {
             throw DecodingError.dataCorruptedError(forKey: .originalWidth, in: values,
-                debugDescription: "Notebook media dimensions must be positive finite values when present.")
+                debugDescription: "Notebook media dimensions and PDF page numbers must be positive when present.")
         }
     }
 }
@@ -669,9 +675,13 @@ public struct NotebookTableCell: Hashable, Codable, Sendable {
 }
 public struct NotebookTableContent: Hashable, Codable, Sendable {
     public let rows: [[NotebookTableCell]]
-    public init(rows: [[NotebookTableCell]]) throws {
+    /// Optional origin label; never used as a path or an open-file instruction.
+    public let sourceName: String?
+
+    public init(rows: [[NotebookTableCell]], sourceName: String? = nil) throws {
         guard !rows.isEmpty, rows.allSatisfy({ $0.count == rows[0].count }), rows[0].count > 0 else { throw NotebookCanvasError.invalidTable }
         self.rows = rows
+        self.sourceName = sourceName
     }
 
     public var rowCount: Int { rows.count }
@@ -682,7 +692,7 @@ public struct NotebookTableContent: Hashable, Codable, Sendable {
         guard cells.count == columnCount else { throw NotebookCanvasError.invalidTable }
         var next = rows
         next.insert(cells, at: index)
-        return try Self(rows: next)
+        return try Self(rows: next, sourceName: sourceName)
     }
 
     public func removingRow(at index: Int) throws -> Self {
@@ -690,7 +700,7 @@ public struct NotebookTableContent: Hashable, Codable, Sendable {
         guard rows.count > 1 else { throw NotebookCanvasError.invalidTable }
         var next = rows
         next.remove(at: index)
-        return try Self(rows: next)
+        return try Self(rows: next, sourceName: sourceName)
     }
 
     public func insertingColumn(_ cells: [NotebookTableCell], at index: Int) throws -> Self {
@@ -701,7 +711,7 @@ public struct NotebookTableContent: Hashable, Codable, Sendable {
             updated.insert(cells[rowIndex], at: index)
             return updated
         }
-        return try Self(rows: next)
+        return try Self(rows: next, sourceName: sourceName)
     }
 
     public func removingColumn(at index: Int) throws -> Self {
@@ -712,7 +722,7 @@ public struct NotebookTableContent: Hashable, Codable, Sendable {
             updated.remove(at: index)
             return updated
         }
-        return try Self(rows: next)
+        return try Self(rows: next, sourceName: sourceName)
     }
 
     public func replacingCell(atRow row: Int, column: Int, with cell: NotebookTableCell) throws -> Self {
@@ -721,14 +731,15 @@ public struct NotebookTableContent: Hashable, Codable, Sendable {
         }
         var next = rows
         next[row][column] = cell
-        return try Self(rows: next)
+        return try Self(rows: next, sourceName: sourceName)
     }
 
-    private enum CodingKeys: String, CodingKey { case rows }
+    private enum CodingKeys: String, CodingKey { case rows, sourceName }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        do { try self.init(rows: values.decode([[NotebookTableCell]].self, forKey: .rows)) }
+        do { try self.init(rows: values.decode([[NotebookTableCell]].self, forKey: .rows),
+                           sourceName: values.decodeIfPresent(String.self, forKey: .sourceName)) }
         catch {
             throw DecodingError.dataCorruptedError(forKey: .rows, in: values,
                 debugDescription: "Notebook tables must contain at least one row and column with a rectangular shape.")
@@ -936,7 +947,7 @@ public struct NotebookCanvasObject: Hashable, Codable, Sendable {
                 try row.map { cell in
                     NotebookTableCell(text: cell.text, formula: try cell.formula.map { try Formula(content: $0.content) })
                 }
-            }))
+            }, sourceName: table.sourceName))
         case .mindMap(let map):
             let idMap = Dictionary(uniqueKeysWithValues: map.nodes.map { ($0.id, UUID()) })
             return .mindMap(try NotebookMindMapContent(nodes: map.nodes.map { node in
@@ -982,9 +993,13 @@ public struct NotebookCanvasObject: Hashable, Codable, Sendable {
                   !media.reference.key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 throw NotebookWorkspaceError.invalidResourceReference
             }
+            guard media.kind == .pdf || media.metadata.pdfPageNumber == nil else {
+                throw NotebookCanvasError.invalidGeometry
+            }
             _ = try NotebookMediaMetadata(originalWidth: media.metadata.originalWidth,
                                           originalHeight: media.metadata.originalHeight,
-                                          mediaType: media.metadata.mediaType, title: media.metadata.title)
+                                          mediaType: media.metadata.mediaType, title: media.metadata.title,
+                                          pdfPageNumber: media.metadata.pdfPageNumber)
         case .embeddedCalculator:
             break
         case .table(let table):

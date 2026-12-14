@@ -15,7 +15,7 @@ public struct MathKeyboardView: View {
     @State private var handwritingStrokes: [[CGPoint]] = []
     @State private var isDrawingStroke = false
 
-    private let referenceKeyWidth: CGFloat = 66
+    private static let referenceKeyWidth: CGFloat = 66
 
     public init(
         panelMaterialStrength: Double = 0.28,
@@ -38,14 +38,14 @@ public struct MathKeyboardView: View {
             let sizing = resolvedSizing(for: geometry.size)
             let accessorySpacing = max(12, sizing.keyGap * 1.8)
             VStack(spacing: accessorySpacing) {
-                HStack(alignment: .center, spacing: 8) {
-                    if let topAccessory {
+                if let topAccessory {
+                    HStack(alignment: .center, spacing: 8) {
                         topAccessory
                             .frame(maxWidth: .infinity)
                             .frame(height: topAccessoryHeight)
                     }
+                    .frame(maxWidth: min(sizing.totalWidth, geometry.size.width), minHeight: topAccessoryHeight, maxHeight: topAccessoryHeight)
                 }
-                .frame(maxWidth: min(sizing.totalWidth, geometry.size.width), minHeight: topAccessoryHeight, maxHeight: topAccessoryHeight)
 
                 ScrollView(.horizontal) {
                     HStack(spacing: 0) {
@@ -541,16 +541,31 @@ public struct MathKeyboardView: View {
     }
 
     private func resolvedSizing(for size: CGSize) -> KeyboardSizing {
-        let headerHeight = max(38, topAccessoryHeight)
-        let availableBoardHeight = max(1, size.height - headerHeight - 14)
+        let availableBoardHeight: CGFloat
+        if topAccessory != nil {
+            let headerHeight = max(38, topAccessoryHeight)
+            availableBoardHeight = max(1, size.height - headerHeight - 14)
+        } else {
+            availableBoardHeight = max(1, size.height)
+        }
+        return Self.boardSizing(availableWidth: size.width, availableHeight: availableBoardHeight)
+    }
+
+    /// The visible board geometry when used without an accessory.
+    public static func boardMetrics(in size: CGSize) -> (height: CGFloat, keyGap: CGFloat) {
+        let sizing = boardSizing(availableWidth: size.width, availableHeight: max(1, size.height))
+        return (sizing.keyboardHeight, sizing.keyGap)
+    }
+
+    private static func boardSizing(availableWidth: CGFloat, availableHeight: CGFloat) -> KeyboardSizing {
         var lower = CGFloat(32)
         var upper = referenceKeyWidth
 
         for _ in 0..<18 {
             let candidateWidth = (lower + upper) / 2
             let candidate = KeyboardSizing(keyWidth: candidateWidth)
-            if candidate.totalWidth <= size.width,
-               candidate.keyboardHeight <= availableBoardHeight {
+            if candidate.totalWidth <= availableWidth,
+               candidate.keyboardHeight <= availableHeight {
                 lower = candidateWidth
             } else {
                 upper = candidateWidth

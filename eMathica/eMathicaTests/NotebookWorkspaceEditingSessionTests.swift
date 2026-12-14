@@ -306,6 +306,61 @@ struct NotebookWorkspaceEditingSessionTests {
         #expect(await fixture.session.state().basis == initial.basis)
     }
 
+    @Test func tsvImportsLiteralCellsAndEditedTableReopensWithoutSource() async throws {
+        let fixture = try await Self.fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.folder) }
+        let source = fixture.folder.appendingPathComponent("实验.TSV")
+        let bytes = Data("\u{FEFF}编号\t内容\t标记\r\n001\t\"逗号,制表\t换行\r\n下一行\"\t=1+2\r\n002\t\t\r\n".utf8)
+        try bytes.write(to: source)
+
+        #expect(NotebookTableFileImport.accepts(source))
+        let table = try NotebookTableFileImport.read(at: source)
+        #expect(table.sourceName == "实验.TSV")
+        #expect(table.rows.map { $0.map(\.text) } == [
+            ["编号","内容","标记"], ["001","逗号,制表\t换行\r\n下一行","=1+2"], ["002","",""],
+        ])
+        #expect(table.rows.flatMap { $0 }.allSatisfy { $0.formula == nil })
+
+        let initial = await fixture.session.state()
+        let page = try #require(initial.snapshot.content.pages.first)
+        let object = NotebookCanvasObject(
+            transform: try NotebookCanvasTransform(x: 10, y: 20, width: 440, height: 220), content: .table(table)
+        )
+        let inserted = try await fixture.session.commit(
+            initial.snapshot.content.replacingPage(page.insertingCanvasObject(object)), basedOn: initial.basis
+        )
+        let currentPage = try #require(inserted.snapshot.content.page(id: page.id))
+        let editedTable = try table.replacingCell(atRow: 1, column: 0, with: .init(text: "0001"))
+        let edited = try await fixture.session.commit(
+            inserted.snapshot.content.replacingPage(currentPage.replacingCanvasTable(objectID: object.id, with: editedTable)),
+            basedOn: inserted.basis
+        )
+        let undone = try await fixture.session.undo(basedOn: edited.basis)
+        #expect(undone.snapshot.content == inserted.snapshot.content)
+        let redone = try await fixture.session.redo(basedOn: undone.basis)
+        #expect(try Data(contentsOf: source) == bytes)
+        try FileManager.default.moveItem(at: source, to: fixture.folder.appendingPathComponent("moved.tsv"))
+        let reopened = try await NotebookWorkspaceEditingSession.open(at: fixture.url)
+        let cold = await reopened.state()
+        #expect(cold.snapshot == redone.snapshot)
+        let restored = try #require(cold.snapshot.content.page(id: page.id)?.canvas.object(id: object.id))
+        #expect(restored.content == .table(editedTable))
+    }
+
+    @Test func tsvAndCsvUseExplicitExtensionsAndRejectInvalidOrOversizedTables() async throws {
+        let fixture = try await Self.fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.folder) }
+        let csv = fixture.folder.appendingPathComponent("original.CSV")
+        try Data("id,note\r\n001,\"a,b\"".utf8).write(to: csv)
+        #expect(try NotebookTableFileImport.read(at: csv).rows[1].map(\.text) == ["001","a,b"])
+        let tsv = fixture.folder.appendingPathComponent("rows.tsv")
+        try Data("id\tnote\r\n001,word".utf8).write(to: tsv)
+        #expect(throws: NotebookTableFileImport.ImportError.self) { try NotebookTableFileImport.read(at: tsv) }
+        try Data(repeating: 9, count: NotebookTableFileImport.maximumBytes + 1).write(to: tsv)
+        #expect(throws: NotebookTableFileImport.ImportError.self) { try NotebookTableFileImport.read(at: tsv) }
+        #expect(!NotebookTableFileImport.accepts(fixture.folder.appendingPathComponent("rows.txt")))
+    }
+
     private static func fixture() async throws -> (
         folder: URL, url: URL, session: NotebookWorkspaceEditingSession, store: NotebookWorkspaceFileStore
     ) {

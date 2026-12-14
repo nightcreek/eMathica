@@ -185,21 +185,6 @@ struct SpaceWorkspaceChrome: View {
                         ),
                     ]
                 )),
-                .menu(WorkspaceToolbarMenu(
-                    id: "space-function-tools",
-                    glyph: .text("f(x,y)"),
-                    label: "三维函数与曲面类型",
-                    style: .capsule(showsDropdownIndicator: true),
-                    items: SpaceWorkspaceMode.allCases.map { item in
-                        WorkspaceToolbarMenuItem(
-                            id: "space-mode-\(item.rawValue)",
-                            systemImage: item.systemImage,
-                            label: "\(item.title)  \(item.equationSignature)",
-                            isSelected: mode == item,
-                            action: { mode = item }
-                        )
-                    }
-                )),
             ],
             trailing: [
                 .undoButton(
@@ -221,7 +206,7 @@ struct SpaceWorkspaceChrome: View {
                 ),
             ],
             leadingAccessibilityLabel: "作品操作",
-            centerAccessibilityLabel: "视角、三维点与曲面类型工具",
+            centerAccessibilityLabel: "视角与三维点工具",
             trailingAccessibilityLabel: "编辑与检查器操作"
         )
     }

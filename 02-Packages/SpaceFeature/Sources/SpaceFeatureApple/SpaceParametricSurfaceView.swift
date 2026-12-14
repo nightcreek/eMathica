@@ -43,6 +43,7 @@ public struct SpaceParametricSurfaceView: View {
             isEditingFormula: hostBindings?.$isEditingFormula ?? $standaloneIsEditingFormula,
             showsKeyboard: hostBindings?.$showsKeyboard ?? $standaloneShowsKeyboard,
             pointStore: model.pointStore,
+            hasObjects: model.plottedDefinition != nil || !model.spatialPoints.isEmpty,
             isWorking: hostBindings?.isWorking ?? false,
             showsReferenceGeometry: model.showsReferenceGeometry,
             canFramePlot: model.mesh != nil,
@@ -68,7 +69,11 @@ public struct SpaceParametricSurfaceView: View {
             onAddSpatialPoint: hostBindings?.onAddSpatialPoint ?? {},
             onUndo: hostBindings?.onUndo ?? { try? model.pointStore.undo() },
             onRedo: hostBindings?.onRedo ?? { try? model.pointStore.redo() },
-            onSubmitFormula: model.plot
+            onSubmitFormula: model.plot,
+            onSubmitKeyboardTuple: model.submitKeyboardTuple,
+            stageKeyboardTuple: hostBindings?.stageKeyboardTuple,
+            draftRanges: [model.uLowerText, model.uUpperText, model.vLowerText, model.vUpperText],
+            draftNotation: model.draftTuple
         ) {
             TriangleSurfaceSceneView(
                 meshes: model.isSurfaceVisible ? (model.mesh.map { [$0 as any SpaceTriangleMesh] } ?? []) : [],
@@ -94,43 +99,45 @@ public struct SpaceParametricSurfaceView: View {
             )
             .accessibilityLabel("Interactive three-dimensional parametric surface plot")
         } objectsContent: {
-            SpaceObjectRowView(
-                isVisible: model.isSurfaceVisible,
-                isSelected: true,
-                color: Color(red: 0.22, green: 0.76, blue: 0.55),
-                visibilityAccessibilityLabel: model.isSurfaceVisible ? "隐藏参数曲面" : "显示参数曲面",
-                components: SpaceSurfaceCoordinate.allCases.map { coordinate in
-                    let text: String = switch coordinate {
-                    case .x: model.xText
-                    case .y: model.yText
-                    case .z: model.zText
-                    }
-                    return SpaceObjectRowComponent(
-                        id: coordinate.rawValue,
-                        label: "\(coordinate.title) =",
-                        formula: model.formula(for: coordinate),
-                        fallbackText: text,
-                        onTap: {
-                            model.activeCoordinate = coordinate
-                            if let hostBindings {
-                                hostBindings.isEditingFormula = true
-                                hostBindings.showsKeyboard = true
-                            } else {
-                                standaloneIsEditingFormula = true
-                                standaloneShowsKeyboard = true
-                            }
+            if model.plottedDefinition != nil {
+                SpaceObjectRowView(
+                    isVisible: model.isSurfaceVisible,
+                    isSelected: true,
+                    color: Color(red: 0.22, green: 0.76, blue: 0.55),
+                    visibilityAccessibilityLabel: model.isSurfaceVisible ? "隐藏参数曲面" : "显示参数曲面",
+                    components: SpaceSurfaceCoordinate.allCases.map { coordinate in
+                        let text: String = switch coordinate {
+                        case .x: model.xText
+                        case .y: model.yText
+                        case .z: model.zText
                         }
-                    )
-                },
-                onToggleVisibility: { model.isSurfaceVisible.toggle() },
-                onInspect: {
-                    if let hostBindings {
-                        hostBindings.showsInspector = true
-                    } else {
-                        standaloneShowsInspector = true
+                        return SpaceObjectRowComponent(
+                            id: coordinate.rawValue,
+                            label: "\(coordinate.title) =",
+                            formula: model.formula(for: coordinate),
+                            fallbackText: text,
+                            onTap: {
+                                model.activeCoordinate = coordinate
+                                if let hostBindings {
+                                    hostBindings.isEditingFormula = true
+                                    hostBindings.showsKeyboard = true
+                                } else {
+                                    standaloneIsEditingFormula = true
+                                    standaloneShowsKeyboard = true
+                                }
+                            }
+                        )
+                    },
+                    onToggleVisibility: { model.isSurfaceVisible.toggle() },
+                    onInspect: {
+                        if let hostBindings {
+                            hostBindings.showsInspector = true
+                        } else {
+                            standaloneShowsInspector = true
+                        }
                     }
-                }
-            )
+                )
+            }
 
             SpaceSpatialPointsPanelSection(store: model.pointStore)
         } inspectorContent: {
@@ -217,7 +224,11 @@ public struct SpaceParametricSurfaceView: View {
             }
         }
         .navigationTitle("Space Parametric Surface")
-        .task { model.restoreOrPlot() }
+        .task {
+            let incoming = hostBindings?.takeKeyboardTuple(.parametricSurface)
+            model.restoreOrPlot(plotExisting: incoming == nil)
+            if let incoming { _ = model.submitKeyboardTuple(incoming) }
+        }
     }
 }
 
@@ -230,9 +241,9 @@ private enum SpaceSurfaceCoordinate: String, CaseIterable, Identifiable {
 @MainActor
 @Observable
 private final class SpaceParametricSurfaceModel {
-    var xText = "cos(u) * cos(v)"
-    var yText = "sin(u) * cos(v)"
-    var zText = "sin(v)"
+    var xText = ""
+    var yText = ""
+    var zText = ""
     private var xFormula: Formula
     private var yFormula: Formula
     private var zFormula: Formula
@@ -260,9 +271,9 @@ private final class SpaceParametricSurfaceModel {
         subsystem: Bundle.main.bundleIdentifier ?? "eMathica",
         category: "SpaceViewportSampling"
     )
-    private(set) var plottedDefinition: SpaceParametricSurfaceExpression?
+    private(set) var plottedDefinition: SpaceParametricSurfacePlotDefinition?
     private(set) var selectedPoint: SpacePoint3D?
-    private(set) var status = "Preparing parametric surface…"
+    private(set) var status = "请输入 (x(u, v), y(u, v), z(u, v)) 参数方程开始绘图"
     private(set) var pointStatus = "Enter (u, v) to inspect a point on the plotted surface."
     private(set) var isError = false
     private(set) var pointIsError = false
@@ -299,12 +310,9 @@ private final class SpaceParametricSurfaceModel {
 
     init(pointStore: SpaceSpatialPointStore) {
         self.pointStore = pointStore
-        let initial = try! SpaceParametricSurfaceExpressionParser.parse(
-            x: "cos(u) * cos(v)", y: "sin(u) * cos(v)", z: "sin(v)"
-        )
-        xFormula = initial.xFormula
-        yFormula = initial.yFormula
-        zFormula = initial.zFormula
+        xFormula = try! Formula(content: [])
+        yFormula = try! Formula(content: [])
+        zFormula = try! Formula(content: [])
     }
 
     isolated deinit {
@@ -415,6 +423,10 @@ private final class SpaceParametricSurfaceModel {
             selectedPoint = point
             pointStatus = String(format: "Approx. point at (u,v) = (%.7g, %.7g): (%.7g, %.7g, %.7g)", u, v, point.x, point.y, point.z)
             pointIsError = false
+        case .outsideDomain:
+            selectedPoint = nil
+            pointStatus = "u is in a gap between piecewise branches."
+            pointIsError = true
         case .invalidParameter:
             selectedPoint = nil
             pointStatus = "Enter finite real u and v expressions."
@@ -451,14 +463,15 @@ private final class SpaceParametricSurfaceModel {
         }
     }
 
-    func restoreOrPlot() {
+    func restoreOrPlot(plotExisting: Bool = true) {
         guard let document = pointStore.parametricSurfaceDocument else {
-            plot(persist: false)
+            status = "请输入 (x(u, v), y(u, v), z(u, v)) 参数方程开始绘图"
+            isError = false
             return
         }
-        guard let x = SpaceFormulaInfixDescription.make(from: document.xFormula),
-              let y = SpaceFormulaInfixDescription.make(from: document.yFormula),
-              let z = SpaceFormulaInfixDescription.make(from: document.zFormula),
+        guard let x = SpaceParametricCurveNotationProjection.coordinate(document.xFormula),
+              let y = SpaceParametricCurveNotationProjection.coordinate(document.yFormula),
+              let z = SpaceParametricCurveNotationProjection.coordinate(document.zFormula),
               let uLower = SpaceFormulaInfixDescription.make(from: document.uLowerFormula),
               let uUpper = SpaceFormulaInfixDescription.make(from: document.uUpperFormula),
               let vLower = SpaceFormulaInfixDescription.make(from: document.vLowerFormula),
@@ -478,7 +491,40 @@ private final class SpaceParametricSurfaceModel {
         vLowerText = vLower
         vUpperText = vUpper
         subdivisions = document.subdivisions
-        plot(persist: false, identity: document.id)
+        if plotExisting { plot(persist: false, identity: document.id) }
+    }
+
+    func draftTuple(replacing formula: Formula) -> Formula? {
+        let coordinates = [
+            activeCoordinate == .x ? formula : xFormula,
+            activeCoordinate == .y ? formula : yFormula,
+            activeCoordinate == .z ? formula : zFormula
+        ]
+        guard coordinates.allSatisfy({ !$0.content.isEmpty }) else { return nil }
+        return try? Formula(content: [.template(FormulaTemplate(kind: .parametric(dimensions: 3),
+            branches: coordinates.enumerated().map { .init(.component($0.offset), content: $0.element.content) }))])
+    }
+
+    func submitKeyboardTuple(_ input: Formula) -> Bool {
+        do {
+            let tuple = try SpaceKeyboardParametricFormula(input)
+            _ = try SpaceParametricSurfacePlotDefinition.parse(
+                xFormula: tuple.x, yFormula: tuple.y, zFormula: tuple.z
+            )
+            // Do not replace even one coordinate until all three are admitted.
+            xFormula = tuple.x
+            yFormula = tuple.y
+            zFormula = tuple.z
+            xText = SpaceFormulaInfixDescription.make(from: tuple.x) ?? "Formula"
+            yText = SpaceFormulaInfixDescription.make(from: tuple.y) ?? "Formula"
+            zText = SpaceFormulaInfixDescription.make(from: tuple.z) ?? "Formula"
+            plot()
+            return true
+        } catch {
+            status = String(describing: error)
+            isError = true
+            return false
+        }
     }
 
     func plot() {
@@ -494,9 +540,9 @@ private final class SpaceParametricSurfaceModel {
         }
         let displaySource = "(\(displayComponents[0]), \(displayComponents[1]), \(displayComponents[2]))"
         let resolution = subdivisions
-        let definition: SpaceParametricSurfaceExpression
+        let definition: SpaceParametricSurfacePlotDefinition
         do {
-            definition = try SpaceParametricSurfaceExpressionParser.parse(
+            definition = try SpaceParametricSurfacePlotDefinition.parse(
                 xFormula: formulas.0,
                 yFormula: formulas.1,
                 zFormula: formulas.2,
@@ -572,7 +618,10 @@ private final class SpaceParametricSurfaceModel {
         isSampling = true
         isError = false
         status = "Sampling parameter surface…"
+        let authorStore = pointStore
+        let pending = persist ? authorStore.beginAuthoredPlot() : nil
         Task { [weak self] in
+            defer { if let pending { authorStore.finishAuthoredPlot(pending) } }
             do {
                 let candidate = try await Task.detached(priority: .userInitiated) {
                     try SpaceParametricSurfaceSampler().sample(
@@ -702,6 +751,7 @@ private final class SpaceParametricSurfaceModel {
 }
 
 struct TriangleSurfaceSceneView: NSViewRepresentable {
+    @Environment(\.spaceFormulaDraftPreview) private var draftPreview
     let meshes: [any SpaceTriangleMesh]
     let meshColorIndices: [UUID: Int]
     let selectedPoint: SpacePoint3D?
@@ -756,6 +806,7 @@ struct TriangleSurfaceSceneView: NSViewRepresentable {
             onCommit: onSpatialPointMoveCommit,
             onFailure: onSpatialPointMoveFailure
         )
+        view.installFormulaDraftPreview(draftPreview, bounds: plotBoxMathBounds)
         return view
     }
 
@@ -783,6 +834,7 @@ struct TriangleSurfaceSceneView: NSViewRepresentable {
             onCommit: onSpatialPointMoveCommit,
             onFailure: onSpatialPointMoveFailure
         )
+        view.installFormulaDraftPreview(draftPreview, bounds: plotBoxMathBounds)
     }
 }
 

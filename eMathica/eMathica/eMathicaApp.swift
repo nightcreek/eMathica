@@ -20,6 +20,7 @@ struct eMathicaApp: App {
     private let audioNotebookBackend: AudioNotebookBackendStartupState
 
     init() {
+        NSWindow.allowsAutomaticWindowTabbing = false
         do {
             let applicationSupport = try FileManager.default.url(
                 for: .applicationSupportDirectory,
@@ -40,28 +41,76 @@ struct eMathicaApp: App {
     }
 
     var body: some Scene {
-        WindowGroup {
+        Window("eMathica", id: "main") {
             ContentView()
+        }
+        .defaultSize(width: 1280, height: 820)
+        .windowToolbarStyle(.unified)
+        .commands {
+            SidebarCommands()
+            WorkspaceNavigationCommands()
         }
         .environment(\.audioNotebookBackend, audioNotebookBackend)
         .commands { NotebookWorkspaceCommands() }
-
-        Window("Notebook", id: "emathica-notebook") {
-            NotebookPreviewView()
-                .frame(minWidth: 760, minHeight: 540)
-        }
-        .defaultSize(width: 1100, height: 760)
-        .environment(\.audioNotebookBackend, audioNotebookBackend)
     }
 }
 
 private struct NotebookWorkspaceCommands: Commands {
-    @Environment(\.openWindow) private var openWindow
+    @FocusedValue(\.workspaceNavigationAction) private var navigate
 
     var body: some Commands {
         CommandGroup(after: .newItem) {
-            Button("打开 Notebook") { openWindow(id: "emathica-notebook") }
+            Button("打开 Notebook") { navigate?(.notebook) }
                 .keyboardShortcut("n", modifiers: [.command, .option])
+                .disabled(navigate == nil)
+        }
+    }
+}
+
+private struct WorkspaceNavigationCommands: Commands {
+    @FocusedValue(\.workspaceNavigationAction) private var navigate
+
+    var body: some Commands {
+        CommandMenu("工作区") {
+            Button("概览") {
+                navigate?(nil)
+            }
+            .keyboardShortcut("0", modifiers: .command)
+            .disabled(navigate == nil)
+
+            Divider()
+
+            Button("Plane") {
+                navigate?(.plane)
+            }
+            .keyboardShortcut("1", modifiers: .command)
+            .disabled(navigate == nil)
+
+            Button("Space") {
+                navigate?(.space)
+            }
+            .keyboardShortcut("2", modifiers: .command)
+            .disabled(navigate == nil)
+
+            Button("Data") {
+                navigate?(.data)
+            }
+            .keyboardShortcut("3", modifiers: .command)
+            .disabled(navigate == nil)
+
+            Button("Notebook") {
+                navigate?(.notebook)
+            }
+            .keyboardShortcut("4", modifiers: .command)
+            .disabled(navigate == nil)
+
+            Divider()
+
+            Button("Plugins") {
+                navigate?(.plugins)
+            }
+            .keyboardShortcut("5", modifiers: .command)
+            .disabled(navigate == nil)
         }
     }
 }
@@ -69,6 +118,10 @@ private struct NotebookWorkspaceCommands: Commands {
 @MainActor
 private final class PluginRuntimeAppDelegate: NSObject, NSApplicationDelegate {
     private var isCompletingTermination = false
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        NSWindow.allowsAutomaticWindowTabbing = false
+    }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !isCompletingTermination else { return .terminateNow }

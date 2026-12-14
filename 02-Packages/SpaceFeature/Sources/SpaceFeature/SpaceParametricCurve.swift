@@ -69,6 +69,8 @@ public enum SpaceParametricCurvePointEvaluation: Equatable, Sendable {
     case point(SpacePoint3D)
     /// The supplied parameter was not finite.
     case invalidParameter
+    /// A piecewise coordinate has no defined branch at this parameter.
+    case outsideDomain
     /// One coordinate could not produce a finite numeric value.
     case componentFailure(SpaceParametricCurveCoordinate, RealScalarEvaluation)
 }
@@ -143,7 +145,7 @@ public struct SpaceParametricCurveDocument: Equatable, Sendable, Codable {
         guard (1...4096).contains(subdivisions) else {
             throw SpaceParametricCurveDocumentError.invalidResolution
         }
-        _ = try SpaceParametricCurveExpressionParser.parse(xFormula: xFormula, yFormula: yFormula, zFormula: zFormula)
+        _ = try SpaceParametricCurvePlotDefinition.parse(xFormula: xFormula, yFormula: yFormula, zFormula: zFormula)
         let lower = try SpaceFormulaRealParser.parseFiniteConstant(parameterLowerFormula)
         let upper = try SpaceFormulaRealParser.parseFiniteConstant(parameterUpperFormula)
         guard lower < upper else {
@@ -201,6 +203,7 @@ public enum SpaceParametricCurveSamplingError: Error, Equatable, Sendable, Custo
     case invalidParameterRange
     case insufficientParameterPrecision
     case invalidResolution
+    case insufficientPiecewiseBudget
     case cancelled
     case evaluationFailure(RealScalarEvaluation)
 
@@ -212,6 +215,8 @@ public enum SpaceParametricCurveSamplingError: Error, Equatable, Sendable, Custo
             "The parameter range is too narrow for the sampling resolution."
         case .invalidResolution:
             "Choose a curve sampling resolution from 1 to 4096 intervals."
+        case .insufficientPiecewiseBudget:
+            "Increase the sampling resolution to admit every curve interval."
         case .cancelled:
             "Curve sampling was cancelled."
         case .evaluationFailure(let result):
@@ -295,47 +300,96 @@ public struct SpaceParametricCurveSampler: Sendable {
         ) else {
             throw SpaceParametricCurveSamplingError.insufficientParameterPrecision
         }
-        var vertices: [SpacePoint3D] = []
-        vertices.reserveCapacity(subdivisions + 1)
-        var segments: [UInt32] = []
-        segments.reserveCapacity(subdivisions * 2)
-        var previousIndex: UInt32?
-        var omitted = 0
+        return try sampleStrips([.init(parameters: parameterValues, x: definition.xExpression,
+                                      y: definition.yExpression, z: definition.zExpression)],
+            parameter: definition.parameter, parameterRange: parameterRange, pointBudget: subdivisions + 1,
+            identity: identity, sourceText: definition.sourceText, cancellation: cancellation)
+    }
 
-        for parameterValue in parameterValues {
-            if cancellation.isCancelled { throw SpaceParametricCurveSamplingError.cancelled }
-            let bindings = [definition.parameter: parameterValue]
-            let x = evaluator.evaluate(definition.xExpression, bindings: bindings)
-            let y = evaluator.evaluate(definition.yExpression, bindings: bindings)
-            let z = evaluator.evaluate(definition.zExpression, bindings: bindings)
-            let evaluations = [x, y, z]
-            if let failure = spaceSamplingFailure(in: evaluations) {
-                throw SpaceParametricCurveSamplingError.evaluationFailure(failure)
-            }
-            guard case .value(let xValue) = x, case .value(let yValue) = y,
-                  case .value(let zValue) = z,
-                  vertices.count < Int(UInt32.max) else {
-                omitted += 1
-                previousIndex = nil
-                continue
-            }
-
-            let currentIndex = UInt32(vertices.count)
-            vertices.append(SpacePoint3D(x: xValue, y: yValue, z: zValue))
-            if let previousIndex {
-                segments.append(previousIndex)
-                segments.append(currentIndex)
-            }
-            previousIndex = currentIndex
+    /// Same total budget as the ordinary curve (subdivisions + 1 parameter evaluations).
+    /// Open endpoints are sampled from the neighboring representable value, never across rows.
+    func sample(
+        _ definition: SpacePiecewiseParametricCurve, parameterRange: ClosedRange<Double>,
+        subdivisions: Int = 400, identity: UUID = UUID(),
+        sourceText: String = "Piecewise parametric curve",
+        cancellation: SpaceSamplingCancellation = SpaceSamplingCancellation()
+    ) throws -> SpaceParametricCurveMesh {
+        guard parameterRange.lowerBound.isFinite, parameterRange.upperBound.isFinite,
+              parameterRange.lowerBound < parameterRange.upperBound else {
+            throw SpaceParametricCurveSamplingError.invalidParameterRange
         }
+        guard (1...4096).contains(subdivisions) else {
+            throw SpaceParametricCurveSamplingError.invalidResolution
+        }
+        if cancellation.isCancelled { throw SpaceParametricCurveSamplingError.cancelled }
+        let planning = definition.strips(in: parameterRange).compactMap { strip -> (SpacePiecewiseParametricCurve.Strip, ClosedRange<Double>)? in
+            let lower = strip.domain.includesLower ? strip.domain.lower : strip.domain.lower.nextUp
+            let upper = strip.domain.includesUpper ? strip.domain.upper : strip.domain.upper.nextDown
+            return lower <= upper ? (strip, lower...upper) : nil
+        }
+        let minimum = planning.reduce(0) { $0 + ($1.1.lowerBound == $1.1.upperBound ? 1 : 2) }
+        let budget = subdivisions + 1
+        guard minimum <= budget else { throw SpaceParametricCurveSamplingError.insufficientPiecewiseBudget }
+        let spans = planning.count(where: { $0.1.lowerBound < $0.1.upperBound })
+        let extra = budget - minimum
+        var index = 0
+        let inputs = planning.map { strip, range -> StripSample in
+            let values: [Double]
+            if range.lowerBound == range.upperBound {
+                values = [range.lowerBound]
+            } else {
+                let intervals = 1 + (extra / spans) + (index < extra % spans ? 1 : 0)
+                index += 1
+                // Near adjacent floating-point values, keep the two distinct endpoints rather
+                // than manufacturing duplicate samples or hiding the whole visible strip.
+                values = SpaceSamplingCoordinateSequence.make(for: range, subdivisions: intervals)
+                    ?? [range.lowerBound, range.upperBound]
+            }
+            return StripSample(parameters: values, x: strip.x, y: strip.y, z: strip.z)
+        }
+        return try sampleStrips(inputs, parameter: definition.parameter, parameterRange: parameterRange,
+            pointBudget: budget, identity: identity, sourceText: sourceText, cancellation: cancellation)
+    }
 
-        return SpaceParametricCurveMesh(
-            identity: identity,
-            vertices: vertices,
-            segmentIndices: segments,
-            parameterRange: parameterRange,
-            omittedSamples: omitted,
-            sourceText: definition.sourceText
-        )
+    private struct StripSample {
+        let parameters: [Double]
+        let x: Expr
+        let y: Expr
+        let z: Expr
+    }
+
+    private func sampleStrips(
+        _ strips: [StripSample], parameter: Symbol, parameterRange: ClosedRange<Double>,
+        pointBudget: Int, identity: UUID, sourceText: String, cancellation: SpaceSamplingCancellation
+    ) throws -> SpaceParametricCurveMesh {
+        var vertices: [SpacePoint3D] = []
+        vertices.reserveCapacity(pointBudget)
+        var segments: [UInt32] = []
+        segments.reserveCapacity((pointBudget - 1) * 2)
+        var omitted = 0
+        for strip in strips {
+            var previousIndex: UInt32? // A new mathematical branch never inherits the prior edge.
+            for value in strip.parameters {
+                if cancellation.isCancelled { throw SpaceParametricCurveSamplingError.cancelled }
+                let bindings = [parameter: value]
+                let x = evaluator.evaluate(strip.x, bindings: bindings)
+                let y = evaluator.evaluate(strip.y, bindings: bindings)
+                let z = evaluator.evaluate(strip.z, bindings: bindings)
+                if let failure = spaceSamplingFailure(in: [x, y, z]) {
+                    throw SpaceParametricCurveSamplingError.evaluationFailure(failure)
+                }
+                guard case .value(let xv) = x, case .value(let yv) = y, case .value(let zv) = z else {
+                    omitted += 1
+                    previousIndex = nil
+                    continue
+                }
+                let currentIndex = UInt32(vertices.count)
+                vertices.append(SpacePoint3D(x: xv, y: yv, z: zv))
+                if let previousIndex { segments.append(previousIndex); segments.append(currentIndex) }
+                previousIndex = currentIndex
+            }
+        }
+        return SpaceParametricCurveMesh(identity: identity, vertices: vertices, segmentIndices: segments,
+            parameterRange: parameterRange, omittedSamples: omitted, sourceText: sourceText)
     }
 }

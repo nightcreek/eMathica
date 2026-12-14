@@ -1,3 +1,4 @@
+import Formula
 import Foundation
 import CanvasCore
 import DocumentModel
@@ -92,6 +93,19 @@ private enum SpaceExplicitSurfacePartitionCodec {
     }
 }
 
+enum SpaceParametricCurveNotationProjection {
+    static func coordinate(_ formula: Formula) -> String? {
+        if SpaceParametricCurvePlotDefinition.isPiecewiseCoordinate(formula) { return "分段函数" }
+        return SpaceFormulaInfixDescription.make(from: formula)
+    }
+
+    static func supports(_ document: SpaceParametricCurveDocument) -> Bool {
+        [document.xFormula, document.yFormula, document.zFormula].allSatisfy { coordinate($0) != nil }
+            && [document.parameterLowerFormula, document.parameterUpperFormula]
+                .allSatisfy { SpaceFormulaInfixDescription.make(from: $0) != nil }
+    }
+}
+
 private enum SpaceParametricCurvePartitionCodec {
     static let identifier = "space.parametric-curve-definition"
     static let contentType = "org.emathica.space.parametric-curve-definition"
@@ -114,10 +128,8 @@ private enum SpaceParametricCurvePartitionCodec {
             let document = try JSONDecoder().decode(SpaceParametricCurveDocument.self, from: Data(payload.bytes))
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys]
-            let formulas = [document.xFormula, document.yFormula, document.zFormula,
-                            document.parameterLowerFormula, document.parameterUpperFormula]
             guard Array(try encoder.encode(document)) == payload.bytes,
-                  formulas.allSatisfy({ SpaceFormulaInfixDescription.make(from: $0) != nil }) else {
+                  SpaceParametricCurveNotationProjection.supports(document) else {
                 throw SpaceSpatialPointStoreError.invalidParametricCurveDocument
             }
             return document
@@ -237,6 +249,8 @@ private enum SpaceDocumentManifestCodec {
 @Observable
 public final class SpaceSpatialPointStore {
     private var history: DocumentHistory<SpaceDocumentContent>
+    private var pendingAuthoredPlots: Set<UUID> = []
+    @ObservationIgnored private(set) var latestAuthoredPlotID: UUID?
     private let untitledBaseline: SpaceDocumentContent
     private var fallbackSpace: SpatialSpace<UUID>
     @ObservationIgnored
@@ -467,13 +481,8 @@ public final class SpaceSpatialPointStore {
     }
 
     public func replaceParametricCurveDocument(_ document: SpaceParametricCurveDocument?) throws {
-        if let document {
-            for formula in [document.xFormula, document.yFormula, document.zFormula,
-                            document.parameterLowerFormula, document.parameterUpperFormula] {
-                guard SpaceFormulaInfixDescription.make(from: formula) != nil else {
-                    throw SpaceSpatialPointStoreError.invalidParametricCurveDocument
-                }
-            }
+        if let document, !SpaceParametricCurveNotationProjection.supports(document) {
+            throw SpaceSpatialPointStoreError.invalidParametricCurveDocument
         }
         let current = history.current.content
         let candidate = SpaceDocumentContent(
@@ -586,8 +595,45 @@ public final class SpaceSpatialPointStore {
         documentURL = publication.destination.url.standardizedFileURL
     }
 
+    /// Tracks authoring requests, not viewport refinement or restoration of an existing graph.
+    func beginAuthoredPlot() -> UUID {
+        let id = UUID()
+        pendingAuthoredPlots.insert(id)
+        latestAuthoredPlotID = id
+        return id
+    }
+
+    func isAuthoredPlotPending(_ id: UUID) -> Bool {
+        pendingAuthoredPlots.contains(id)
+    }
+
+    func finishAuthoredPlot(_ id: UUID) {
+        pendingAuthoredPlots.remove(id)
+    }
+
+    func captureEmbeddedArchive() throws -> DocumentSnapshot<[DocumentPartitionPayload]> {
+        guard pendingAuthoredPlots.isEmpty else { throw SpaceEmbeddedCaptureError.plotInProgress }
+        let snapshot = try makeArchiveSnapshot(history.current)
+        let session = try GeometryArchiveAdmission.open(snapshot).installEditable()
+        _ = try session.validateArchiveSnapshotForPublication()
+        return snapshot
+    }
+
+    func installEmbeddedArchive(_ snapshot: DocumentSnapshot<[DocumentPartitionPayload]>) throws {
+        guard snapshot.content.contains(where: { $0.identifier == SpaceDocumentManifestCodec.identifier }) else {
+            throw SpaceSpatialPointStoreError.incompleteSpaceDocument
+        }
+        try installArchive(snapshot, destination: nil)
+    }
+
     public func installOpenedDocument(_ opened: SpaceOpenedDocument) throws {
-        let archiveSnapshot = opened.snapshot
+        try installArchive(opened.snapshot, destination: opened.destination)
+    }
+
+    private func installArchive(
+        _ archiveSnapshot: DocumentSnapshot<[DocumentPartitionPayload]>,
+        destination: SpaceDocumentDestination?
+    ) throws {
         let candidate = try GeometryArchiveAdmission.open(archiveSnapshot)
         let geometrySession = try candidate.installEditable()
         let spaceManifest = archiveSnapshot.content.first(where: { $0.identifier == SpaceDocumentManifestCodec.identifier })
@@ -661,17 +707,19 @@ public final class SpaceSpatialPointStore {
             revision: archiveSnapshot.revision,
             content: content
         ))
-        restored.recordRestoredSnapshot(from: opened.destination.identity)
+        if let destination {
+            restored.recordRestoredSnapshot(from: destination.identity)
+        }
 
         // Install only after archive, Geometry, and Space author values all validate.
         history = restored
-        activeDestination = opened.destination
+        activeDestination = destination
         fallbackSpace = Self.makeViewSpace(id: UUID())
-        storedArchiveSnapshot = archiveSnapshot
+        storedArchiveSnapshot = destination == nil ? nil : archiveSnapshot
         if let restoredSpace = content.geometry.spatialSpaces.first {
             fallbackSpace = Self.toViewSpace(restoredSpace)
         }
-        documentURL = opened.destination.url.standardizedFileURL
+        documentURL = destination?.url.standardizedFileURL
     }
 
     private var nextPointNumber: Int {

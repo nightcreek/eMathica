@@ -83,6 +83,26 @@ enum RegionLabFormula: Sendable {
         let zero=try ExactNumber(numerator:0)
         return (x ?? zero,y ?? zero)
     }
+    static func parseHalfPlane(_ source: String, space: CoordinateSpace) throws -> HalfPlane2D {
+        guard source.utf8.count <= 128 else { throw InputFailure.unsupported }
+        guard source.range(of:#"\d\s+\d"#, options:.regularExpression) == nil else {
+            throw InputFailure.invalidNumber
+        }
+        guard let value = comparison(normalized(source)) else { throw InputFailure.unsupported }
+        return try halfPlane(value, space: space)
+    }
+
+    private static func halfPlane(_ comparison: Comparison, space: CoordinateSpace) throws -> HalfPlane2D {
+        let (a,b) = try normal(comparison.lhs)
+        let c = try number(comparison.rhs)
+        guard a.numerator != 0 || b.numerator != 0 else { throw InputFailure.degenerateLine }
+        func oriented(_ number: ExactNumber) throws -> ExactNumber {
+            comparison.isGreater ? try ExactNumber(numerator: -number.numerator, denominator: number.denominator) : number
+        }
+        return HalfPlane2D(a: try oriented(a), b: try oriented(b), c: try oriented(c),
+                           boundary: comparison.boundary, space: space, source: "formula.wall")
+    }
+
     static func parse(_ first:String,_ second:String) throws -> RegionLabFormula {
         guard first.utf8.count<=128,second.utf8.count<=128 else { throw InputFailure.unsupported }
         guard [first,second].allSatisfy({ $0.range(of:#"\d\s+\d"#,options:.regularExpression)==nil })
@@ -98,14 +118,9 @@ enum RegionLabFormula: Sendable {
         guard !diskC.isGreater else { throw InputFailure.unsupported }
         let r2=try number(diskC.rhs)
         guard r2.numerator>0 else { throw InputFailure.invalidNumber }
-        let (rawA,rawB)=try normal(wallC.lhs),rawC=try number(wallC.rhs)
-        guard rawA.numerator != 0 || rawB.numerator != 0 else { throw InputFailure.degenerateLine }
-        func orient(_ x:ExactNumber) throws -> ExactNumber {
-            wallC.isGreater ? try ExactNumber(numerator:-x.numerator,denominator:x.denominator) : x
-        }
         let zero=try ExactNumber(numerator:0),space=CoordinateSpace.math("plane")
         let disk=Disk2D(centerX:zero,centerY:zero,radiusSquared:r2,boundary:diskC.boundary,space:space,source:"formula.disk")
-        let wall=HalfPlane2D(a:try orient(rawA),b:try orient(rawB),c:try orient(rawC),boundary:wallC.boundary,space:space,source:"formula.wall")
+        let wall = try halfPlane(wallC, space: space)
         let clip=Region2D.intersection(.disk(disk),.halfPlane(wall)).analyticDiskClip()
         guard clip != .unknown,clip != .unsupported else { throw InputFailure.unrepresentable }
         return .diskLine(disk,wall,clip)

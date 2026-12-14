@@ -545,3 +545,7 @@ For a new formula paragraph, the host command `insertTextFormula(_:objectID:at:o
 `removeTextFormula(objectID:paragraphIndex:expectedFormulaBasis:on:basedOn:)` removes only the matching Formula paragraph. It rejects text paragraphs and mismatched Formula identity even at a valid index. The containing object, position and other paragraphs are preserved even if no paragraphs remain.
 
 The paragraph decoder also accepts legacy text paragraphs without a `formula` key. A formula paragraph cannot carry text runs or a list marker; such a payload is rejected at the paragraph boundary, including standalone decoding.
+
+### Notebook CSV file import (isolated App candidate)
+
+`NotebookTableContent(rows:sourceName:)` optionally stores a display-only origin label, not a path or a file lease. Older tables without it decode unchanged; cell/row/column edits and object copies retain the label. Notebook's existing canvas import picker converts a local UTF-8 CSV into a new table object. The first record is the header and all field values are literal text, including expression-looking values and leading zeros. Edits in the table use Notebook's workspace history and never write back to the imported file.
