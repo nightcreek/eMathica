@@ -119,6 +119,7 @@ nonisolated enum NotebookODFTextImport {
         private var current = ""
         private var pendingSpace = false
         private var nodes = 0
+        private var explicitWhitespace = 0
 
         func parser(_ parser: XMLParser, didStartElement element: String, namespaceURI ns: String?,
                     qualifiedName name: String?, attributes: [String: String]) {
@@ -186,8 +187,27 @@ nonisolated enum NotebookODFTextImport {
             case (.paragraph, Self.text, "span"), (.span, Self.text, "span"):
                 node = .span
             case (.paragraph, Self.text, "s"), (.span, Self.text, "s"):
-                flushSpace()
-                current.append(" ")
+                let count: Int
+                if attributes.isEmpty {
+                    count = 1
+                } else {
+                    guard attributes.count == 1, let raw = attr(attributes, Self.text, "c"),
+                          raw.utf8.allSatisfy({ (48...57).contains($0) }),
+                          let parsed = Int(raw), parsed > 0 else { return abort(parser, .unsupportedStructure) }
+                    guard parsed <= 4_096 else { return abort(parser, .tooLarge) }
+                    count = parsed
+                }
+                guard appendExplicitWhitespace(String(repeating: " ", count: count), count: count) else {
+                    return abort(parser, .tooLarge)
+                }
+                node = .space
+            case (.paragraph, Self.text, "tab"), (.span, Self.text, "tab"),
+                 (.paragraph, Self.text, "line-break"), (.span, Self.text, "line-break"):
+                // Styled tab stops are not yet representable by Notebook's text model.
+                guard attributes.isEmpty else { return abort(parser, .unsupportedStructure) }
+                guard appendExplicitWhitespace(element == "tab" ? "\t" : "\n", count: 1) else {
+                    return abort(parser, .tooLarge)
+                }
                 node = .space
             case (.paragraph, Self.draw, "frame"), (.span, Self.draw, "frame"):
                 guard allowsFormulas, formulaCount < 64,
@@ -218,7 +238,7 @@ nonisolated enum NotebookODFTextImport {
             default:
                 return abort(parser, .unsupportedStructure)
             }
-            guard [.document, .font, .sequence, .paragraph, .formulaStyle, .formulaProperties, .frame, .object, .replacement].contains(node) || attributes.isEmpty else {
+            guard [.document, .font, .sequence, .paragraph, .formulaStyle, .formulaProperties, .frame, .object, .replacement, .space].contains(node) || attributes.isEmpty else {
                 return abort(parser, .unsupportedStructure)
             }
             stack.append(node)
@@ -257,6 +277,14 @@ nonisolated enum NotebookODFTextImport {
         func parser(_ parser: XMLParser, foundProcessingInstructionWithTarget target: String, data: String?) {
             abort(parser, .unsupportedStructure)
         }
+        private func appendExplicitWhitespace(_ text: String, count: Int) -> Bool {
+            guard explicitWhitespace + count <= 65_536 else { return false }
+            explicitWhitespace += count
+            flushSpace()
+            current.append(text)
+            return true
+        }
+
         private func flushSpace() {
             if pendingSpace { current.append(" "); pendingSpace = false }
         }

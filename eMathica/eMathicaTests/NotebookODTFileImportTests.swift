@@ -39,6 +39,29 @@ struct NotebookODTFileImportTests {
         #expect(NotebookPreviewPlacement.text(in: reopened) == "已编辑 002")
     }
 
+    @Test func explicitWhitespaceAroundNativeFormulaSurvivesColdReopen() async throws {
+        let input = try #require(Bundle(for: NotebookODTTestBundleMarker.self)
+            .url(forResource: "OfficeWriterWhitespaceFixture", withExtension: "odt"))
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let target = root.appendingPathComponent("Notebook.emathica")
+        let page = try NotebookPage(title: "Writer")
+        let session = try await NotebookWorkspaceEditingSession.create(
+            NotebookWorkspace(title: "Writer", pages: [page]), at: target)
+        let before = await session.state()
+        let transform = try NotebookCanvasTransform(x: 2, y: 2, width: 400, height: 210)
+        _ = try await NotebookODTFileImport.insert(at: input, into: session, pageID: page.id,
+            transform: transform, zIndex: 0, basedOn: before.basis)
+        let reopened = try await NotebookWorkspaceEditingSession.open(at: target)
+        let restored = await reopened.state()
+        let box = try #require(restored.snapshot.content.page(id: page.id)?.canvas.objects.first)
+        #expect(NotebookPreviewPlacement.textSegment(0, in: box)?.hasSuffix("Before   ") == true)
+        #expect(NotebookPreviewPlacement.textSegment(1, in: box) == "\tafter\nnext")
+        guard case .text(let text) = box.content else { Issue.record("Expected editable text"); return }
+        #expect(text.paragraphs.compactMap(\.formula).count == 1)
+    }
+
     @Test func rejectsNonODTPackageTruncationAndOverBudget() throws {
         let fixture = try #require(Bundle(for: NotebookODTTestBundleMarker.self)
             .url(forResource: "OfficeWriterPlainFixture", withExtension: "odt"))

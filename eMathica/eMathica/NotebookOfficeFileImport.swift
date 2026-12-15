@@ -41,7 +41,12 @@ nonisolated enum NotebookOfficeFileImport {
             throw Failure.unsupportedFile
         }
         guard let convert else { throw Failure.unavailable }
-        guard await session.state().basis == basis else { throw Failure.staleWorkspace }
+        try Task.checkCancellation()
+        let initial = await session.state()
+        guard initial.basis == basis else { throw Failure.staleWorkspace }
+        if format == .docx && initial.snapshot.content.page(id: pageID) == nil {
+            throw NotebookWorkspaceError.pageNotFound(pageID)
+        }
         let source = try readSource(url)
         let output = try await convert(format, source)
         try Task.checkCancellation()

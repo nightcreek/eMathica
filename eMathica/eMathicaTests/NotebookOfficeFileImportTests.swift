@@ -73,6 +73,61 @@ struct NotebookOfficeFileImportTests {
         }
     }
 
+    @Test func converterReturningAfterANewEditDoesNotOverwriteIt() async throws {
+        try await withNotebook { session, page, _ in
+            let before = await session.state()
+            let source = try fixture("OfficeWriterSourceFixture", "docx")
+            let converted = try Data(contentsOf: fixture("OfficeWriterMathFixture", "odt"))
+            let position = try NotebookCanvasTransform(x: 0, y: 0, width: 100, height: 100)
+            let concurrent = try before.snapshot.content.renamingPage(id: page.id, to: "改名保留")
+            await #expect(throws: NotebookOfficeFileImport.Failure.staleWorkspace) {
+                try await NotebookOfficeFileImport.insert(at: source, using: { _, _ in
+                    _ = try await session.commit(concurrent, basedOn: before.basis)
+                    return converted
+                }, into: session, pageID: page.id, transform: position, zIndex: 0, basedOn: before.basis)
+            }
+            let current = await session.state()
+            #expect(current.snapshot.content == concurrent)
+            #expect(current.snapshot.revision.rawValue == before.snapshot.revision.rawValue + 1)
+        }
+    }
+
+    @Test func cancellationBeforeConversionReturnsNeverCreatesSlidePages() async throws {
+        try await withNotebook { session, page, _ in
+            let before = await session.state()
+            let source = try fixture("OfficeSlidesSourceFixture", "pptx")
+            let converted = try Data(contentsOf: fixture("OfficeSlidesFixture", "odp"))
+            let position = try NotebookCanvasTransform(x: 0, y: 0, width: 100, height: 100)
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                group.addTask {
+                    _ = try await NotebookOfficeFileImport.insert(at: source, using: { _, _ in
+                        withUnsafeCurrentTask { $0?.cancel() }
+                        return converted
+                    }, into: session, pageID: page.id, transform: position, zIndex: 0, basedOn: before.basis)
+                }
+                await #expect(throws: CancellationError.self) { try await group.next() }
+            }
+            let current = await session.state()
+            #expect(current.basis == before.basis)
+            #expect(current.snapshot.content == before.snapshot.content)
+        }
+    }
+
+    @Test func missingWriterPageDoesNotInvokeConverter() async throws {
+        try await withNotebook { session, _, _ in
+            let state = await session.state()
+            let absentPage = try NotebookPage(title: "Absent")
+            let source = try fixture("OfficeWriterSourceFixture", "docx")
+            let position = try NotebookCanvasTransform(x: 0, y: 0, width: 100, height: 100)
+            await #expect(throws: NotebookWorkspaceError.pageNotFound(absentPage.id)) {
+                try await NotebookOfficeFileImport.insert(at: source, using: { _, _ in
+                    Issue.record("The destination page should have been validated before conversion")
+                    return Data()
+                }, into: session, pageID: absentPage.id, transform: position, zIndex: 0, basedOn: state.basis)
+            }
+        }
+    }
+
     private func fixture(_ name: String, _ ext: String) throws -> URL {
         try #require(Bundle(for: NotebookOfficeFixtureMarker.self).url(forResource: name, withExtension: ext))
     }

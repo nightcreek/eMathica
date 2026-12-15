@@ -12,6 +12,22 @@ struct NotebookODFTextImportTests {
         #expect(content.paragraphs.map { $0.runs.map(\.text).joined() } == ["第一段 & math x", "", "001"])
     }
 
+    @Test func explicitlyAuthoredWhitespacePreservesCountsAndRejectsExpansionBeyondBudget() throws {
+        let content = try NotebookODFTextImport.parse(Self.fixture(
+            #"<t:p><t:s t:c="2"/>A<t:span><t:s t:c="3"/><t:tab/>B</t:span><t:line-break/>C<t:s t:c="2"/></t:p>"#))
+        #expect(content.paragraphs.first?.runs.map(\.text).joined() == "  A   \tB\nC  ")
+        for bad in [#"<t:s t:c="0"/>"#, #"<t:s t:c="-1"/>"#, #"<t:tab t:tab-ref="1"/>"#,
+                    "<t:line-break>hidden</t:line-break>"] {
+            #expect(throws: NotebookODFTextImport.Failure.unsupportedStructure) {
+                try NotebookODFTextImport.parse(Self.fixture("<t:p>A" + bad + "</t:p>"))
+            }
+        }
+        let repeated = String(repeating: #"<t:s t:c="4096"/>"#, count: 17)
+        #expect(throws: NotebookODFTextImport.Failure.tooLarge) {
+            try NotebookODFTextImport.parse(Self.fixture("<t:p>" + repeated + "</t:p>"))
+        }
+    }
+
     @Test func rejectsNonTextBodiesAndDoesNotSilentlyDiscardContent() throws {
         for unsupported in ["<t:p>before</t:p><t:list/>", "<t:p>before <t:span t:style-name=\"Emphasis\">x</t:span></t:p>",
                             "<t:p><![CDATA[hidden]]></t:p>", "<t:p>before<o:annotation/></t:p>"] {

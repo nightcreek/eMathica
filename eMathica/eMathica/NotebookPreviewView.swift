@@ -25,8 +25,20 @@ struct NotebookPreviewView: View {
     @State private var error: String?
     @State private var formulaRequest: FormulaRequest?
     @State private var activeTextBox: UUID?
+    @State private var inkTool: NotebookCanvasInkTool?
+    @State private var textCaret: (UUID, NotebookPreviewPlacement.TextCaret)?
     @State private var importingText = false
-    @State private var importingVisualFile = false
+    private enum ImportKind { case text, visual, brush }
+    @State private var importKind: ImportKind = .text
+    @State private var brushPreset: NotebookBrushPreset = .pen
+    @State private var savedBrushes: [NotebookBrushLibrary.Entry] = []
+    @State private var selectedBrushID: UUID?
+    @State private var brushPendingRemoval: NotebookBrushLibrary.Entry?
+    @State private var confirmsBrushRemoval = false
+    @State private var showsBrushPanel = false
+    @State private var brushWidth: Double?
+    @State private var brushOpacity: Double?
+    @State private var brushColor: NotebookCanvasColor?
     @State private var mediaStore: NotebookMediaFileStore?
     @State private var spaceResources: NotebookSpaceResourceStore?
     @State private var isEditingSpace = false
@@ -37,6 +49,7 @@ struct NotebookPreviewView: View {
         let page: NotebookPageID
         let objectID: UUID
         let line: Int?
+        let caret: NotebookPreviewPlacement.TextCaret?
         let standalone: Bool
         let original: Formula
         let model: SpaceFormulaEditorModel
@@ -89,16 +102,23 @@ struct NotebookPreviewView: View {
                         canArrange: !busy && formulaRequest == nil,
                         visibleOrigin: $canvasOrigin,
                         activeTextBox: $activeTextBox,
+                        inkTool: inkTool,
+                        canvasObjects: page.canvas.objects,
+                        brushStyle: currentBrushStyle,
+                        onStroke: { points in run { try await writeInk(points) } },
+                        onErase: { points in run { try await eraseInk(points) } },
+                        onMoveSelection: { ids, delta in run { try await moveSelection(ids, by: delta) } },
                         formulaBox: formulaRequest?.objectID,
                         formulaLine: formulaRequest?.line,
+                        formulaCaret: formulaRequest?.caret,
+                        onCaret: { id, caret in if activeTextBox == id { textCaret = (id, caret) } },
                         formulaModel: formulaRequest?.model,
                         textBinding: binding(for:segment:),
                         onPlace: place,
                         onEditFormula: { id, line, formula in beginFormula(id: id, line: line, original: formula) },
-                        onNewFormula: { id in beginFormula(id: id, line: nil, original: nil) },
                         onPlaceNew: { kind in run { try await insert(kind) } },
-                        onImportText: { if !dirty { importingVisualFile = false; importingText = true } },
-                        onImportVisualFile: { if !dirty { importingVisualFile = true; importingText = true } },
+                        onImportText: { if !dirty { openImporter(.text) } },
+                        onImportVisualFile: { if !dirty { openImporter(.visual) } },
                         onTableCellEdit: { id, row, column, expected, value in
                             run { try await editTableCell(id: id, row: row, column: column, expected: expected, value: value) }
                         },
@@ -155,7 +175,9 @@ struct NotebookPreviewView: View {
                 }
             }
         } toolbar: {
-            WorkspaceTopToolbar(configuration: notebookToolbarConfiguration)
+            WorkspaceTopToolbar(configuration: notebookToolbarConfiguration) { itemID in
+                if itemID == "notebook-ink-pen" { brushPanel }
+            }
         } objectsContent: {
             pagesPanelContent
         } inspectorContent: {
@@ -175,7 +197,8 @@ struct NotebookPreviewView: View {
             .animation(keyboardAnimation, value: formulaRequest?.id)
         }
         .navigationTitle(page?.title ?? "Notebook")
-        .onExitCommand { if formulaRequest != nil { cancelFormula() } }
+        .onExitCommand { if formulaRequest != nil { cancelFormula() } else { inkTool = nil } }
+        .onChange(of: activeTextBox) { _, id in if textCaret?.0 != id { textCaret = nil } }
         .background {
             Group {
                 Button("保存文字") {
@@ -185,21 +208,29 @@ struct NotebookPreviewView: View {
                 .disabled(drafts.isEmpty || busy || formulaRequest != nil)
 
                 Button("数学键盘") {
-                    if let id = activeTextBox { beginFormula(id: id, line: nil, original: nil) }
+                    insertFormulaIntoSelectedText()
                 }
                 .keyboardShortcut("m", modifiers: [.command, .shift])
-                .disabled(activeTextBox == nil || formulaRequest != nil || busy)
+                .disabled(!canInsertTextFormula)
             }
             .opacity(0)
             .accessibilityHidden(true)
         }
-        .fileImporter(isPresented: $importingText,
-                      allowedContentTypes: importingVisualFile ? NotebookVisualFileImport.pickerTypes : [.plainText, Self.markdownType, .commaSeparatedText, .tabSeparatedText] + NotebookMathMLFileImport.pickerTypes + NotebookODTFileImport.pickerTypes + NotebookLaTeXFileImport.pickerTypes + NotebookODPFileImport.pickerTypes) { result in
-            let isVisualFile = importingVisualFile
+        .alert("移除笔刷？", isPresented: $confirmsBrushRemoval, presenting: brushPendingRemoval) { entry in
+            Button("移除", role: .destructive) { run { try await removeBrush(id: entry.id) } }
+            Button("取消", role: .cancel) {}
+        } message: { entry in
+            Text("从本机笔刷库移除「\(entry.name)」。已经画好的笔迹不受影响。")
+        }
+        .fileImporter(isPresented: $importingText, allowedContentTypes: importTypes) { result in
+            let kind = importKind
             run {
                 let url = try result.get()
-                if isVisualFile { try await insertImportedVisualFile(at: url) }
-                else { try await insertImportedText(at: url) }
+                switch kind {
+                case .text: try await insertImportedText(at: url)
+                case .visual: try await insertImportedVisualFile(at: url)
+                case .brush: try await importBrush(at: url)
+                }
             }
         }
         .task {
@@ -326,7 +357,7 @@ struct NotebookPreviewView: View {
                             systemImage: "square.and.arrow.down",
                             label: "导入文本、表格或公式…",
                             isEnabled: page != nil && !busy && !dirty,
-                            action: { importingVisualFile = false; importingText = true }
+                            action: { openImporter(.text) }
                         ),
                         WorkspaceToolbarMenuItem(
                             id: "notebook-reload",
@@ -340,11 +371,10 @@ struct NotebookPreviewView: View {
             ],
             center: [
                 .menu(WorkspaceToolbarMenu(
-                    id: "notebook-insert-tools",
-                    systemImage: "plus.square.on.square",
-                    label: "插入内容",
-                    isActive: true,
-                    style: .capsule(showsDropdownIndicator: true),
+                    id: "notebook-text-tools",
+                    systemImage: "textformat",
+                    label: "文本工具",
+                    style: .circle,
                     items: [
                         WorkspaceToolbarMenuItem(
                             id: "notebook-insert-text",
@@ -356,30 +386,34 @@ struct NotebookPreviewView: View {
                         WorkspaceToolbarMenuItem(
                             id: "notebook-insert-formula",
                             systemImage: "function",
-                            label: "插入数学公式",
-                            isEnabled: activeTextBox != nil && formulaRequest == nil && !busy,
-                            action: {
-                                if let id = activeTextBox {
-                                    beginFormula(id: id, line: nil, original: nil)
-                                }
-                            }
+                            label: "插入公式",
+                            isEnabled: canInsertTextFormula,
+                            action: insertFormulaIntoSelectedText
                         ),
                         WorkspaceToolbarMenuItem(
                             id: "notebook-insert-markdown",
                             systemImage: "doc.text",
                             label: "导入文本、表格或公式…",
                             isEnabled: page != nil && !busy && !dirty,
-                            action: { importingVisualFile = false; importingText = true }
+                            action: { openImporter(.text) }
                         ),
                     ]
                 )),
+                .button(.init(id: "notebook-image-tools", systemImage: "photo", label: "图片工具",
+                    isEnabled: page != nil && mediaStore != nil && !busy && !dirty,
+                    action: { openImporter(.visual) })),
                 .menu(WorkspaceToolbarMenu(
                     id: "notebook-calculator-tools",
                     systemImage: "square.grid.2x2",
-                    label: "嵌入计算器",
-                    style: .capsule(showsDropdownIndicator: true),
+                    label: "交互图标工具",
+                    style: .circle,
                     items: calculatorItems
                 )),
+                .button(.init(id: "notebook-ink-pen", systemImage: "pencil.tip", label: "手写笔工具",
+                    isActive: showsBrushPanel, isEnabled: page != nil && !busy && !dirty,
+                    panelAlignment: .trailing, action: { showsBrushPanel.toggle() })),
+                inkButton(.eraser, icon: "eraser", title: "橡皮工具"),
+                inkButton(.lasso, icon: "lasso", title: "圈选工具"),
             ],
             trailing: [
                 .undoButton(
@@ -394,9 +428,196 @@ struct NotebookPreviewView: View {
                 ),
             ],
             leadingAccessibilityLabel: "页面与文档操作",
-            centerAccessibilityLabel: "插入文本、公式与嵌入式计算器",
+            centerAccessibilityLabel: "Notebook 工具",
             trailingAccessibilityLabel: "撤销与重做"
         )
+    }
+
+    private var importTypes: [UTType] {
+        switch importKind {
+        case .visual: NotebookVisualFileImport.pickerTypes
+        case .brush: [UTType(filenameExtension: "gbr") ?? .data, UTType(filenameExtension: "vbr") ?? .data, .png]
+        case .text:
+            [.plainText, Self.markdownType, .commaSeparatedText, .tabSeparatedText]
+                + NotebookMathMLFileImport.pickerTypes + NotebookODTFileImport.pickerTypes
+                + NotebookLaTeXFileImport.pickerTypes + NotebookODPFileImport.pickerTypes
+        }
+    }
+
+    private func openImporter(_ kind: ImportKind) {
+        importKind = kind
+        importingText = true
+    }
+
+    private var baseBrushStyle: NotebookCanvasStrokeStyle? {
+        if let entry = savedBrushes.first(where: { $0.id == selectedBrushID }) { return entry.style }
+        return try? brushPreset.style()
+    }
+
+    private var currentBrushStyle: NotebookCanvasStrokeStyle? {
+        guard let base = baseBrushStyle else { return nil }
+        return try? NotebookBrushAdjustment.style(base, width: brushWidth, opacity: brushOpacity, color: brushColor)
+    }
+
+    private var brushPanel: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text("笔刷").font(.headline)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 1) {
+                    ForEach(NotebookBrushPreset.allCases, id: \.self) { preset in
+                        brushChoice(preset.title, icon: preset.icon, selected: selectedBrushID == nil && brushPreset == preset) {
+                            brushPreset = preset
+                            selectBrush(id: nil)
+                        }
+                    }
+                    ForEach(savedBrushes) { entry in
+                        brushChoice(entry.name, icon: "seal", selected: selectedBrushID == entry.id) {
+                            selectBrush(id: entry.id)
+                        }
+                    }
+                }
+            }
+            .frame(height: min(CGFloat(savedBrushes.count + 3) * 24, 126))
+            Divider()
+            let width = Binding(get: { brushWidth ?? baseBrushStyle?.width ?? 3 }, set: { brushWidth = $0 })
+            let opacity = Binding(get: { brushOpacity ?? baseBrushStyle?.opacity ?? 1 }, set: { brushOpacity = $0 })
+            brushControl("粗细", value: width, range: NotebookBrushAdjustment.widthRange, step: 0.5,
+                         display: "\(width.wrappedValue.formatted(.number.precision(.fractionLength(0...1)))) 点")
+            brushControl("不透明度", value: opacity, range: NotebookBrushAdjustment.opacityRange, step: 0.05,
+                         display: opacity.wrappedValue.formatted(.percent.precision(.fractionLength(0))))
+            brushColors
+            Divider()
+            Button("导入笔刷（GBR、VBR 或 PNG）…", systemImage: "square.and.arrow.down") {
+                showsBrushPanel = false
+                openImporter(.brush)
+            }
+            if let selected = savedBrushes.first(where: { $0.id == selectedBrushID }) {
+                Button("移除选中的笔刷…", systemImage: "trash", role: .destructive) {
+                    brushPendingRemoval = selected
+                    confirmsBrushRemoval = true
+                }
+                .disabled(busy)
+            }
+            if inkTool == .pen {
+                Button("退出手写", systemImage: "xmark") { inkTool = nil; showsBrushPanel = false }
+            } else {
+                Button("开始手写", systemImage: "pencil.tip") { inkTool = .pen; showsBrushPanel = false }
+            }
+        }
+        .buttonStyle(.borderless)
+        .padding(12)
+        .frame(width: 252)
+    }
+
+    private var brushColors: some View {
+        let palette: [(String, Double, Double, Double)] = [
+            ("黑色", 0.12, 0.12, 0.15), ("蓝色", 0.08, 0.35, 0.9),
+            ("绿色", 0.03, 0.53, 0.32), ("红色", 0.87, 0.15, 0.22),
+            ("黄色", 0.99, 0.75, 0.13), ("白色", 1, 1, 1),
+        ]
+        return HStack(spacing: 8) {
+            ForEach(palette.indices, id: \.self) { index in
+                let (name, red, green, blue) = palette[index]
+                if let value = try? NotebookCanvasColor(red: red, green: green, blue: blue) {
+                    Button { brushColor = value } label: {
+                        Circle()
+                            .fill(Color(red: red, green: green, blue: blue))
+                            .overlay(Circle().strokeBorder(.secondary, lineWidth: 1))
+                            .overlay(Circle().strokeBorder(brushColor == value ? Color.accentColor : .clear, lineWidth: 2).padding(-3))
+                            .frame(width: 16, height: 16)
+                            .frame(width: 22, height: 24)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(name)
+                    .accessibilityAddTraits(brushColor == value ? .isSelected : [])
+                }
+            }
+            Spacer(minLength: 0)
+            Button("默认颜色") { brushColor = nil }
+                .font(.caption)
+                .disabled(brushColor == nil)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("笔刷颜色")
+    }
+
+    private func brushChoice(_ title: String, icon: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: icon).frame(width: 18)
+                Text(title).lineLimit(1)
+                Spacer(minLength: 4)
+                if selected { Image(systemName: "checkmark").accessibilityHidden(true) }
+            }
+            .padding(.vertical, 3)
+            .contentShape(Rectangle())
+        }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func brushControl(_ label: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double,
+                              display: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack { Text(label); Spacer(); Text(display).monospacedDigit().foregroundStyle(.secondary) }
+                .font(.caption)
+            Slider(value: value, in: range, step: step) { Text(label) }.labelsHidden()
+        }
+    }
+
+    private func selectBrush(id: UUID?) {
+        selectedBrushID = id
+        brushWidth = nil
+        brushOpacity = nil
+        brushColor = nil
+        inkTool = .pen
+    }
+
+    private func removeBrush(id: UUID) async throws {
+        savedBrushes = try await NotebookBrushLibrary.standard.remove(id: id)
+        if selectedBrushID == id {
+            selectedBrushID = nil
+            brushPreset = .pen
+            brushWidth = nil
+            brushOpacity = nil
+            brushColor = nil
+        }
+    }
+
+    private func importBrush(at url: URL) async throws {
+        let saved = try await NotebookBrushLibrary.standard.importFile(at: url)
+        savedBrushes = saved.entries
+        selectBrush(id: saved.entry.id)
+    }
+
+    private func inkButton(_ tool: NotebookCanvasInkTool, icon: String, title: String) -> WorkspaceToolbarEntry {
+        .button(.init(id: "notebook-ink-\(tool)", systemImage: icon, label: title, isActive: inkTool == tool,
+                      isEnabled: page != nil && !busy && !dirty) {
+            inkTool = inkTool == tool ? nil : tool
+        })
+    }
+
+    private func writeInk(_ points: [CGPoint]) async throws {
+        guard !dirty, let editor, let committed, let page else { return }
+        let last = page.canvas.objects.map(\.zIndex).max() ?? -1
+        let object = try NotebookCanvasInk.newObject(points: points, zIndex: last < Int.max ? last + 1 : last,
+                                                     style: currentBrushStyle)
+        let workspace = try committed.snapshot.content.replacingPage(page.insertingCanvasObject(object))
+        apply(try await editor.commit(workspace, basedOn: committed.basis))
+    }
+
+    private func moveSelection(_ ids: Set<UUID>, by delta: CGSize) async throws {
+        guard !dirty, let editor, let committed, let page,
+              let changed = try NotebookCanvasInk.moving(ids: ids, by: delta, on: page) else { return }
+        let workspace = try committed.snapshot.content.replacingPage(changed)
+        apply(try await editor.commit(workspace, basedOn: committed.basis))
+    }
+
+    private func eraseInk(_ points: [CGPoint]) async throws {
+        guard !dirty, let editor, let committed, let page,
+              let changed = try NotebookCanvasInk.erasing(path: points, from: page) else { return }
+        let workspace = try committed.snapshot.content.replacingPage(changed)
+        apply(try await editor.commit(workspace, basedOn: committed.basis))
     }
 
     private func binding(for id: UUID, segment: Int) -> Binding<String> {
@@ -448,6 +669,8 @@ struct NotebookPreviewView: View {
         spaceResources = NotebookSpaceResourceStore(root: directory.appendingPathComponent("Space", isDirectory: true))
         editor = session
         apply(await session.state())
+        do { savedBrushes = try await NotebookBrushLibrary.standard.list() }
+        catch { self.error = error.localizedDescription }
     }
 
     private func openSpace(_ moduleID: NotebookModuleInstanceID) async throws -> NotebookSpaceEditingDraft {
@@ -466,7 +689,7 @@ struct NotebookPreviewView: View {
 
     private func select(_ id: NotebookPageID?) {
         let destination = pages.contains { $0.id == id } ? id : pages.first?.id
-        if selected != destination { canvasOrigin = .zero; activeTextBox = nil; drafts.removeAll() }
+        if selected != destination { canvasOrigin = .zero; activeTextBox = nil; textCaret = nil; inkTool = nil; showsBrushPanel = false; drafts.removeAll() }
         selected = destination
     }
 
@@ -573,6 +796,18 @@ struct NotebookPreviewView: View {
         apply(try await editor.commit(next, basedOn: committed.basis))
     }
 
+    private var canInsertTextFormula: Bool {
+        guard !busy, !isEditingSpace, formulaRequest == nil, inkTool == nil, let id = activeTextBox,
+              let object = page?.canvas.object(id: id), !object.isTextEditingLocked,
+              case .text(let content) = object.content else { return false }
+        return content.markdownSource == nil
+    }
+
+    private func insertFormulaIntoSelectedText() {
+        guard canInsertTextFormula, let id = activeTextBox else { return }
+        beginFormula(id: id, line: nil, original: nil)
+    }
+
     private func beginFormula(id: UUID, line: Int?, original: Formula?) {
         guard !busy, formulaRequest == nil, let page, let committed,
               let object = page.canvas.object(id: id), !object.isTextEditingLocked else { return }
@@ -581,8 +816,13 @@ struct NotebookPreviewView: View {
             let model = try SpaceFormulaEditorModel(formula: notation)
             let standalone: Bool
             if case .formula = object.content { standalone = true } else { standalone = false }
+            let caret: NotebookPreviewPlacement.TextCaret?
+            if line == nil, !standalone, let (target, position) = textCaret, target == id,
+               binding(for: id, segment: position.segment).wrappedValue == position.text {
+                caret = position
+            } else { caret = nil }
             error = nil
-            formulaRequest = .init(page: page.id, objectID: id, line: line, standalone: standalone,
+            formulaRequest = .init(page: page.id, objectID: id, line: line, caret: caret, standalone: standalone,
                                    original: notation, model: model, basis: committed.basis)
         } catch { self.error = error.localizedDescription }
     }
@@ -620,7 +860,8 @@ struct NotebookPreviewView: View {
                                                         basedOn: request.basis).state)
             }
         } else {
-            var paragraphs = try NotebookPreviewPlacement.textApplying(drafts[object.id] ?? [:], to: object).paragraphs
+            let edited = try NotebookPreviewPlacement.textApplying(drafts[object.id] ?? [:], to: object)
+            var paragraphs = edited.paragraphs
             if let line = request.line {
                 let formulaIndices = paragraphs.indices.filter { paragraphs[$0].formula != nil }
                 guard formulaIndices.indices.contains(line),
@@ -629,12 +870,14 @@ struct NotebookPreviewView: View {
                 }
                 paragraphs[formulaIndices[line]] = NotebookTextParagraph(formula: formula)
             } else {
-                paragraphs.append(NotebookTextParagraph(formula: try Formula(content: formula.content)))
+                paragraphs = try NotebookPreviewPlacement.insertingFormula(Formula(content: formula.content),
+                    at: request.caret, in: edited).paragraphs
             }
             let changed = try object.replacingText(NotebookTextContent(paragraphs: paragraphs))
             let content = try committed.snapshot.content.replacingPage(page.replacingCanvasObject(changed))
             apply(try await editor.commit(content, basedOn: request.basis))
             drafts.removeValue(forKey: object.id)
+            textCaret = nil
         }
         formulaRequest = nil
     }

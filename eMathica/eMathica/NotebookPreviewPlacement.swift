@@ -121,6 +121,76 @@ nonisolated enum NotebookPreviewPlacement {
         return NotebookTextContent(paragraphs: result)
     }
 
+    struct TextCaret: Equatable {
+        let segment: Int
+        let offset: Int
+        let text: String
+    }
+
+    /// Insert a native formula block without creating a second canvas object or discarding text.
+    static func insertingFormula(_ formula: Formula, at caret: TextCaret?,
+                                 in content: NotebookTextContent) throws -> NotebookTextContent {
+        guard content.markdownSource == nil else { throw NotebookCanvasError.invalidTextContent }
+        var paragraphs = content.paragraphs
+        guard let caret else {
+            paragraphs.append(.init(formula: formula))
+            return NotebookTextContent(paragraphs: paragraphs)
+        }
+        var segment = 0
+        var start = 0
+        var end = paragraphs.count
+        for i in paragraphs.indices where paragraphs[i].formula != nil {
+            if segment == caret.segment { end = i; break }
+            segment += 1
+            start = i + 1
+        }
+        guard segment == caret.segment else { throw NotebookCanvasError.textIndexOutOfBounds }
+        let lines = paragraphs[start..<end].map { $0.runs.map(\.text).joined() }
+        let text = lines.joined(separator: "\n")
+        guard text == caret.text, (0...text.count).contains(caret.offset) else {
+            throw NotebookCanvasError.textIndexOutOfBounds
+        }
+        if start == end { paragraphs.insert(.init(formula: formula), at: start) }
+        else {
+            var remaining = caret.offset
+            for i in start..<end {
+                let paragraph = paragraphs[i]
+                let count = lines[i - start].count
+                if remaining > count { remaining -= count + 1; continue }
+                if remaining == 0 {
+                    paragraphs.insert(.init(formula: formula), at: i)
+                } else if remaining == count {
+                    paragraphs.insert(.init(formula: formula), at: i + 1)
+                } else {
+                    // Slice the aggregate text at a grapheme boundary, preserving run styling.
+                    let line = lines[i - start]
+                    var units = line.utf16.distance(from: line.startIndex,
+                                                    to: line.index(line.startIndex, offsetBy: remaining))
+                    var left: [NotebookTextRun] = []
+                    var right: [NotebookTextRun] = []
+                    for run in paragraph.runs {
+                        let length = run.text.utf16.count
+                        if units == 0 { right.append(run) }
+                        else if units >= length { left.append(run); units -= length }
+                        else {
+                            let point = String.Index(utf16Offset: units, in: run.text)
+                            left.append(.init(text: String(run.text[..<point]), style: run.style))
+                            right.append(.init(text: String(run.text[point...]), style: run.style))
+                            units = 0
+                        }
+                    }
+                    paragraphs.replaceSubrange(i...i, with: [
+                        .init(runs: left, listKind: paragraph.listKind),
+                        .init(formula: formula),
+                        .init(runs: right)
+                    ])
+                }
+                break
+            }
+        }
+        return NotebookTextContent(paragraphs: paragraphs)
+    }
+
     static func textContent(_ value: String, formulas: [Formula] = []) -> NotebookTextContent {
         NotebookTextContent(paragraphs: value.components(separatedBy: "\n").map {
             NotebookTextParagraph(runs: [.init(text: $0)])

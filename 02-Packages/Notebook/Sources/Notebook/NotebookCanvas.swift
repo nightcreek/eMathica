@@ -173,21 +173,47 @@ public struct NotebookCanvasColor: Hashable, Codable, Sendable {
     fileprivate func validate() throws { _ = try Self(red: red, green: green, blue: blue, alpha: alpha) }
 }
 
+/// Size-bounded monochrome tip stored with the author’s stroke.
+public struct NotebookBrushTip: Hashable, Codable, Sendable {
+    public let width: Int
+    public let height: Int
+    public let spacingPercent: Int
+    public let alpha: Data
+
+    public init(width: Int, height: Int, spacingPercent: Int, alpha: Data) throws {
+        guard (1...128).contains(width), (1...128).contains(height), (1...1000).contains(spacingPercent),
+              alpha.count == width * height else { throw NotebookCanvasError.invalidStyle }
+        self.width = width; self.height = height; self.spacingPercent = spacingPercent; self.alpha = alpha
+    }
+
+    private enum CodingKeys: String, CodingKey { case width, height, spacingPercent, alpha }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(width: values.decode(Int.self, forKey: .width),
+                      height: values.decode(Int.self, forKey: .height),
+                      spacingPercent: values.decode(Int.self, forKey: .spacingPercent),
+                      alpha: values.decode(Data.self, forKey: .alpha))
+    }
+}
+
 public struct NotebookCanvasStrokeStyle: Hashable, Codable, Sendable {
     public let color: NotebookCanvasColor
     public let width: Double
     public let opacity: Double
     public let brush: NotebookBrushKind
+    public let tip: NotebookBrushTip?
 
-    public init(color: NotebookCanvasColor, width: Double, opacity: Double = 1, brush: NotebookBrushKind = .pen) throws {
+    public init(color: NotebookCanvasColor, width: Double, opacity: Double = 1, brush: NotebookBrushKind = .pen,
+                tip: NotebookBrushTip? = nil) throws {
         guard width.isFinite, width > 0, opacity.isFinite, (0...1).contains(opacity) else {
             throw NotebookCanvasError.invalidStyle
         }
         try color.validate()
-        self.color = color; self.width = width; self.opacity = opacity; self.brush = brush
+        self.color = color; self.width = width; self.opacity = opacity; self.brush = brush; self.tip = tip
     }
 
-    private enum CodingKeys: String, CodingKey { case color, width, opacity, brush }
+    private enum CodingKeys: String, CodingKey { case color, width, opacity, brush, tip }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -195,7 +221,8 @@ public struct NotebookCanvasStrokeStyle: Hashable, Codable, Sendable {
             try self.init(color: values.decode(NotebookCanvasColor.self, forKey: .color),
                           width: values.decode(Double.self, forKey: .width),
                           opacity: values.decode(Double.self, forKey: .opacity),
-                          brush: values.decode(NotebookBrushKind.self, forKey: .brush))
+                          brush: values.decode(NotebookBrushKind.self, forKey: .brush),
+                          tip: values.decodeIfPresent(NotebookBrushTip.self, forKey: .tip))
         } catch {
             throw DecodingError.dataCorruptedError(forKey: .width, in: values,
                 debugDescription: "Notebook stroke style requires a finite positive width and unit opacity.")

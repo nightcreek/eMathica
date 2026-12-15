@@ -31,13 +31,21 @@ struct NotebookPreviewCanvas: View {
     let canArrange: Bool
     @Binding var visibleOrigin: CGPoint
     @Binding var activeTextBox: UUID?
+    let inkTool: NotebookCanvasInkTool?
+    let canvasObjects: [NotebookCanvasObject]
+    let brushStyle: NotebookCanvasStrokeStyle?
+    let onStroke: ([CGPoint]) -> Void
+    let onErase: ([CGPoint]) -> Void
+    let onMoveSelection: (Set<UUID>, CGSize) -> Void
+    @State private var lassoPreview: NotebookLassoPreview?
     let formulaBox: UUID?
     let formulaLine: Int?
+    let formulaCaret: NotebookPreviewPlacement.TextCaret?
+    let onCaret: (UUID, NotebookPreviewPlacement.TextCaret) -> Void
     let formulaModel: SpaceFormulaEditorModel?
     let textBinding: (UUID, Int) -> Binding<String>
     let onPlace: (UUID, CGRect, @escaping () -> Void) -> Void
     let onEditFormula: (UUID, Int?, Formula) -> Void
-    let onNewFormula: (UUID) -> Void
     let onPlaceNew: (NotebookPreviewCalculator?) -> Void
     let onImportText: () -> Void
     let onImportVisualFile: () -> Void
@@ -77,8 +85,8 @@ struct NotebookPreviewCanvas: View {
                 // Underlying Notebook canvas — stays visible and heavily blurred while a calculator is being edited.
                 ScrollView([.horizontal, .vertical]) {
                     ZStack(alignment: .topLeading) {
-                        let width = max(viewport.size.width, (blocks.map { $0.object.transform.x + $0.object.transform.width }.max() ?? 0) + 380)
-                        let height = max(viewport.size.height, (blocks.map { $0.object.transform.y + $0.object.transform.height }.max() ?? 0) + (formulaBox == nil ? 280 : 420))
+                        let width = max(viewport.size.width, (canvasObjects.map { $0.transform.x + $0.transform.width }.max() ?? 0) + 380)
+                        let height = max(viewport.size.height, (canvasObjects.map { $0.transform.y + $0.transform.height }.max() ?? 0) + (formulaBox == nil ? 280 : 420))
                         Color.clear.frame(width: width, height: height)
                             .contentShape(Rectangle())
                             .onTapGesture { if focusedCalculator == nil { choose(nil) } }
@@ -108,6 +116,8 @@ struct NotebookPreviewCanvas: View {
                                 textSegmentBinding: { textBinding(block.id, $0) },
                                 mediaStore: mediaStore,
                                 formulaLine: formulaLine,
+                                formulaCaret: formulaBox == block.id ? formulaCaret : nil,
+                                onCaret: { onCaret(block.id, $0) },
                                 formulaModel: formulaBox == block.id ? formulaModel : nil,
                                 select: { choose(block.id) },
                                 edit: {
@@ -117,7 +127,6 @@ struct NotebookPreviewCanvas: View {
                                     } else { beginEditing(block.id) }
                                 },
                                 editFormulaLine: { line, formula in onEditFormula(block.id, line, formula) },
-                                newFormula: { beginEditing(block.id); onNewFormula(block.id) },
                                 onTableCellEdit: { row, column, expected, value in
                                     onTableCellEdit(block.id, row, column, expected, value)
                                 },
@@ -130,9 +139,17 @@ struct NotebookPreviewCanvas: View {
                                 },
                                 place: { frame, finished in onPlace(block.id, frame, finished) }
                             )
+                            .offset(lassoPreview.flatMap { $0.selection.contains(block.id) ? $0.offset : nil } ?? .zero)
                             .opacity(isFocusedCalculator ? 0.25 : 1)
                             .zIndex(interaction.selection == block.id ? Double(Int32.max) : Double(block.object.zIndex))
                         }
+                        NotebookCanvasInkLayer(objects: canvasObjects, mode: inkTool,
+                            enabled: canArrange && focusedCalculator == nil,
+                            brushStyle: brushStyle, onStroke: onStroke, onErase: onErase,
+                            visibleBlocks: Set(blocks.map(\.id)), movePreview: $lassoPreview,
+                            onMove: onMoveSelection)
+                            .frame(width: width, height: height)
+                            .zIndex(Double(Int32.max) + 1)
                     }
                     .coordinateSpace(name: "notebook-preview-canvas")
                     .background {
@@ -340,11 +357,14 @@ struct NotebookPreviewCanvas: View {
             .animation(focusAnimation, value: focusedCalculator?.id)
         }
         .onDeleteCommand {
-            if canArrange, interaction.editing == nil, formulaBox == nil, let selectedID = interaction.selection {
+            if inkTool == nil, canArrange, interaction.editing == nil, formulaBox == nil, let selectedID = interaction.selection {
                 deleteBlock(selectedID)
             }
         }
         .onExitCommand(perform: endEditing)
+        .onChange(of: inkTool) { _, tool in
+            if tool != nil, focusedCalculator == nil { choose(nil) }
+        }
         .alert("3D 正在绘图", isPresented: $spaceIsPlotting) {
             Button("好", role: .cancel) {}
         } message: {
@@ -375,7 +395,12 @@ struct NotebookPreviewCanvas: View {
 
     private func choose(_ id: UUID?) {
         guard formulaBox == nil, !isEditingSpace, !spaceTransition else { return }
-        activeTextBox = nil
+        activeTextBox = id.flatMap { id in
+            guard let object = blocks.first(where: { $0.id == id })?.object,
+                  case .text(let value) = object.content,
+                  !value.isEditingLocked, value.markdownSource == nil else { return nil }
+            return id
+        }
         if interaction.editing != nil { NSApp.keyWindow?.makeFirstResponder(nil) }
         interaction.select(id)
     }
@@ -472,11 +497,12 @@ private struct NotebookPreviewFloatingObject: View {
     let textSegmentBinding: (Int) -> Binding<String>
     let mediaStore: NotebookMediaFileStore?
     let formulaLine: Int?
+    let formulaCaret: NotebookPreviewPlacement.TextCaret?
+    let onCaret: (NotebookPreviewPlacement.TextCaret) -> Void
     let formulaModel: SpaceFormulaEditorModel?
     let select: () -> Void
     let edit: () -> Void
     let editFormulaLine: (Int, Formula) -> Void
-    let newFormula: () -> Void
     let onTableCellEdit: (Int, Int, NotebookTableCell, String) -> Void
     let finish: () -> Void
     let onPlaneWorkspace: (PlaneWorkspaceModel?) -> Void
@@ -619,8 +645,14 @@ private struct NotebookPreviewFloatingObject: View {
                             let line = row / 2
                             if row.isMultiple(of: 2) {
                                 let segment = textSegmentBinding(line)
-                                if editing {
-                                    TextEditor(text: segment)
+                                if let formulaModel, let caret = formulaCaret, caret.segment == line,
+                                   caret.text == segment.wrappedValue {
+                                    let split = caret.text.index(caret.text.startIndex, offsetBy: caret.offset)
+                                    Text(String(caret.text[..<split])).font(.body).padding(.horizontal, 5)
+                                    NotebookPreviewInlineFormula(model: formulaModel).id("activeFormula")
+                                    Text(String(caret.text[split...])).font(.body).padding(.horizontal, 5)
+                                } else if editing {
+                                    textEditor(segment, segment: line)
                                         .font(.body)
                                         .scrollContentBackground(.hidden)
                                         .frame(minHeight: max(38, min(138, CGFloat(segment.wrappedValue.components(separatedBy: "\n").count + 1) * 20)))
@@ -643,7 +675,7 @@ private struct NotebookPreviewFloatingObject: View {
                                     .frame(height: 62)
                             }
                         }
-                        if let formulaModel, formulaLine == nil {
+                        if let formulaModel, formulaLine == nil, formulaCaret == nil {
                             NotebookPreviewInlineFormula(model: formulaModel).id("activeFormula")
                         }
                     }
@@ -655,7 +687,7 @@ private struct NotebookPreviewFloatingObject: View {
                 }
             }
         } else if editing {
-            TextEditor(text: $text)
+            textEditor($text, segment: 0)
                 .font(.body)
                 .scrollContentBackground(.hidden)
                 .padding(5)
@@ -674,12 +706,17 @@ private struct NotebookPreviewFloatingObject: View {
         }
     }
 
+    @ViewBuilder private func textEditor(_ value: Binding<String>, segment: Int) -> some View {
+        if #available(macOS 15.0, *) {
+            NotebookCaretTextEditor(text: value, segment: segment, onCaret: onCaret)
+        } else {
+            TextEditor(text: value)
+        }
+    }
+
     @ViewBuilder private var arrangeMenu: some View {
         Button("编辑", action: edit).disabled(block.object.isTextEditingLocked)
         if case .text(let value) = block.object.content {
-            if value.markdownSource == nil && !value.isEditingLocked {
-                Button("在此框插入公式", systemImage: "function", action: newFormula)
-            }
             Button(value.isEditingLocked ? "解锁文字编辑" : "锁定文字编辑",
                    systemImage: value.isEditingLocked ? "lock.open" : "lock",
                    action: onToggleTextLock)
@@ -720,5 +757,26 @@ private struct NotebookFeatheredEdgeMask: View {
             .fill(.white)
             .padding(featherWidth * 0.5)
             .blur(radius: featherWidth * 0.45)
+    }
+}
+
+@available(macOS 15.0, *)
+private struct NotebookCaretTextEditor: View {
+    @Binding var text: String
+    let segment: Int
+    let onCaret: (NotebookPreviewPlacement.TextCaret) -> Void
+    @State private var selection: TextSelection?
+
+    var body: some View {
+        TextEditor(text: $text, selection: $selection)
+            .onChange(of: selection) { _, _ in publishCaret() }
+            .onChange(of: text) { _, _ in publishCaret() }
+    }
+
+    private func publishCaret() {
+        guard let selection, case .selection(let range) = selection.indices,
+              let index = range.upperBound.samePosition(in: text),
+              index <= text.endIndex else { return }
+        onCaret(.init(segment: segment, offset: text.distance(from: text.startIndex, to: index), text: text))
     }
 }
