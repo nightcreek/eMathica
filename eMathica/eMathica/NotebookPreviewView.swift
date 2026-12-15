@@ -18,7 +18,7 @@ struct NotebookPreviewView: View {
     @State private var editor: NotebookWorkspaceEditingSession?
     @State private var committed: NotebookWorkspaceEditingState?
     @State private var selected: NotebookPageID?
-    @State private var drafts: [UUID: String] = [:]
+    @State private var drafts: [UUID: [Int: String]] = [:]
     @State private var canvasOrigin: CGPoint = .zero
     @State private var showsPages = false
     @State private var busy = false
@@ -92,7 +92,7 @@ struct NotebookPreviewView: View {
                         formulaBox: formulaRequest?.objectID,
                         formulaLine: formulaRequest?.line,
                         formulaModel: formulaRequest?.model,
-                        textBinding: binding(for:),
+                        textBinding: binding(for:segment:),
                         onPlace: place,
                         onEditFormula: { id, line, formula in beginFormula(id: id, line: line, original: formula) },
                         onNewFormula: { id in beginFormula(id: id, line: nil, original: nil) },
@@ -107,7 +107,10 @@ struct NotebookPreviewView: View {
                         openSpace: openSpace,
                         saveSpace: saveSpace,
                         onSpaceError: { error = $0 },
-                        onDeleteObject: { objectID in run { try await deleteObject(id: objectID) } }
+                        onDeleteObject: { objectID in run { try await deleteObject(id: objectID) } },
+                        onToggleTextLock: { id, locked in
+                            run { try await changeTextLock(id: id, locked: locked) }
+                        }
                     )
                     .id(page.id)
                     .padding(.top, 64)
@@ -191,7 +194,7 @@ struct NotebookPreviewView: View {
             .accessibilityHidden(true)
         }
         .fileImporter(isPresented: $importingText,
-                      allowedContentTypes: importingVisualFile ? NotebookVisualFileImport.pickerTypes : [.plainText, Self.markdownType, .commaSeparatedText, .tabSeparatedText]) { result in
+                      allowedContentTypes: importingVisualFile ? NotebookVisualFileImport.pickerTypes : [.plainText, Self.markdownType, .commaSeparatedText, .tabSeparatedText] + NotebookMathMLFileImport.pickerTypes + NotebookODTFileImport.pickerTypes + NotebookLaTeXFileImport.pickerTypes + NotebookODPFileImport.pickerTypes) { result in
             let isVisualFile = importingVisualFile
             run {
                 let url = try result.get()
@@ -321,7 +324,7 @@ struct NotebookPreviewView: View {
                         WorkspaceToolbarMenuItem(
                             id: "notebook-import-text",
                             systemImage: "square.and.arrow.down",
-                            label: "导入文本或表格…",
+                            label: "导入文本、表格或公式…",
                             isEnabled: page != nil && !busy && !dirty,
                             action: { importingVisualFile = false; importingText = true }
                         ),
@@ -364,7 +367,7 @@ struct NotebookPreviewView: View {
                         WorkspaceToolbarMenuItem(
                             id: "notebook-insert-markdown",
                             systemImage: "doc.text",
-                            label: "导入文本或表格…",
+                            label: "导入文本、表格或公式…",
                             isEnabled: page != nil && !busy && !dirty,
                             action: { importingVisualFile = false; importingText = true }
                         ),
@@ -396,16 +399,17 @@ struct NotebookPreviewView: View {
         )
     }
 
-    private func binding(for id: UUID) -> Binding<String> {
+    private func binding(for id: UUID, segment: Int) -> Binding<String> {
         Binding {
-            if let draft = drafts[id] { return draft }
+            if let draft = drafts[id]?[segment] { return draft }
             guard let object = page?.canvas.object(id: id) else { return "" }
-            return NotebookPreviewPlacement.text(in: object) ?? ""
+            return NotebookPreviewPlacement.textSegment(segment, in: object) ?? ""
         } set: { value in
-            guard let object = page?.canvas.object(id: id),
-                  let prior = NotebookPreviewPlacement.text(in: object) else { return }
-            if value == prior { drafts.removeValue(forKey: id) }
-            else { drafts[id] = value }
+            guard let object = page?.canvas.object(id: id), !object.isTextEditingLocked,
+                  let prior = NotebookPreviewPlacement.textSegment(segment, in: object) else { return }
+            var segments = drafts[id] ?? [:]
+            segments[segment] = value == prior ? nil : value
+            drafts[id] = segments.isEmpty ? nil : segments
         }
     }
 
@@ -474,7 +478,7 @@ struct NotebookPreviewView: View {
     private func saveText() async throws {
         guard let editor, let committed, let page else { return }
         let edits = drafts
-        let content = try NotebookPreviewPlacement.editingText(edits, on: page.id, in: committed.snapshot.content)
+        let content = try NotebookPreviewPlacement.editingTextSegments(edits, on: page.id, in: committed.snapshot.content)
         apply(try await editor.commit(content, basedOn: committed.basis))
         for (key, saved) in edits where drafts[key] == saved { drafts.removeValue(forKey: key) }
     }
@@ -498,8 +502,34 @@ struct NotebookPreviewView: View {
 
     private func insertImportedText(at url: URL) async throws {
         guard !dirty, let editor, let committed, let page else { return }
+        if NotebookODPFileImport.accepts(url) {
+            let imported = try await NotebookODPFileImport.insert(at: url, into: editor, basedOn: committed.basis)
+            apply(imported.state, selecting: imported.firstPageID)
+            return
+        }
         var frame = NotebookPreviewPlacement.initialFrame(index: page.canvas.objects.count, near: canvasOrigin)
         frame.size = CGSize(width: 440, height: 220)
+        if NotebookLaTeXFileImport.accepts(url) {
+            let imported = try await NotebookLaTeXFileImport.insert(at: url, into: editor, pageID: page.id,
+                transform: NotebookPreviewPlacement.transform(for: frame), zIndex: page.canvas.objects.count,
+                basedOn: committed.basis)
+            apply(imported, selecting: page.id)
+            return
+        }
+        if NotebookODTFileImport.accepts(url) {
+            let imported = try await NotebookODTFileImport.insert(at: url, into: editor, pageID: page.id,
+                transform: NotebookPreviewPlacement.transform(for: frame), zIndex: page.canvas.objects.count,
+                basedOn: committed.basis)
+            apply(imported, selecting: page.id)
+            return
+        }
+        if NotebookMathMLFileImport.accepts(url) {
+            let imported = try await NotebookMathMLFileImport.insert(at: url, into: editor, pageID: page.id,
+                transform: NotebookPreviewPlacement.transform(for: frame), zIndex: page.canvas.objects.count,
+                basedOn: committed.basis)
+            apply(imported.state, selecting: page.id)
+            return
+        }
         let object: NotebookCanvasObject
         if NotebookTableFileImport.accepts(url) {
             let table = try NotebookTableFileImport.read(at: url)
@@ -507,7 +537,12 @@ struct NotebookPreviewView: View {
                                           zIndex: page.canvas.objects.count, content: .table(table))
         } else {
             let content = try NotebookTextFileImport.read(at: url)
-            object = try NotebookPreviewPlacement.textBox(content, frame: frame, zIndex: page.canvas.objects.count)
+            if NotebookTextFileImport.isMarkdown(url) {
+                object = NotebookCanvasObject(transform: try NotebookPreviewPlacement.transform(for: frame),
+                    zIndex: page.canvas.objects.count, content: .text(try NotebookTextContent(markdownSource: content)))
+            } else {
+                object = try NotebookPreviewPlacement.textBox(content, frame: frame, zIndex: page.canvas.objects.count)
+            }
         }
         let candidate = try committed.snapshot.content.replacingPage(page.insertingCanvasObject(object))
         apply(try await editor.commit(candidate, basedOn: committed.basis))
@@ -540,7 +575,7 @@ struct NotebookPreviewView: View {
 
     private func beginFormula(id: UUID, line: Int?, original: Formula?) {
         guard !busy, formulaRequest == nil, let page, let committed,
-              let object = page.canvas.object(id: id) else { return }
+              let object = page.canvas.object(id: id), !object.isTextEditingLocked else { return }
         do {
             let notation = try original ?? Formula(content: [])
             let model = try SpaceFormulaEditorModel(formula: notation)
@@ -550,6 +585,17 @@ struct NotebookPreviewView: View {
             formulaRequest = .init(page: page.id, objectID: id, line: line, standalone: standalone,
                                    original: notation, model: model, basis: committed.basis)
         } catch { self.error = error.localizedDescription }
+    }
+
+    private func changeTextLock(id: UUID, locked: Bool) async throws {
+        guard let editor, let page, let committed, formulaRequest == nil, !isEditingSpace else { return }
+        if drafts[id] != nil {
+            error = "请先保存这段文字，再锁定编辑。"
+            return
+        }
+        let state = try await editor.setTextEditingLocked(locked, objectID: id, on: page.id, basedOn: committed.basis)
+        if locked && activeTextBox == id { activeTextBox = nil }
+        apply(state)
     }
 
     private func cancelFormula() {
@@ -574,18 +620,18 @@ struct NotebookPreviewView: View {
                                                         basedOn: request.basis).state)
             }
         } else {
-            guard case .text(let old) = object.content else { throw NotebookCanvasError.invalidTextContent }
-            var formulas = old.paragraphs.compactMap(\.formula)
+            var paragraphs = try NotebookPreviewPlacement.textApplying(drafts[object.id] ?? [:], to: object).paragraphs
             if let line = request.line {
-                guard formulas.indices.contains(line), formulas[line].basis == request.original.basis else {
+                let formulaIndices = paragraphs.indices.filter { paragraphs[$0].formula != nil }
+                guard formulaIndices.indices.contains(line),
+                      paragraphs[formulaIndices[line]].formula?.basis == request.original.basis else {
                     throw NotebookCanvasError.staleFormulaBasis
                 }
-                formulas[line] = formula
+                paragraphs[formulaIndices[line]] = NotebookTextParagraph(formula: formula)
             } else {
-                formulas.append(try Formula(content: formula.content))
+                paragraphs.append(NotebookTextParagraph(formula: try Formula(content: formula.content)))
             }
-            let value = drafts[object.id] ?? NotebookPreviewPlacement.text(in: object) ?? ""
-            let changed = try object.replacingText(NotebookPreviewPlacement.textContent(value, formulas: formulas))
+            let changed = try object.replacingText(NotebookTextContent(paragraphs: paragraphs))
             let content = try committed.snapshot.content.replacingPage(page.replacingCanvasObject(changed))
             apply(try await editor.commit(content, basedOn: request.basis))
             drafts.removeValue(forKey: object.id)

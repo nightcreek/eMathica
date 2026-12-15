@@ -2,6 +2,7 @@ import CoreGraphics
 import DocumentModel
 import DocumentRuntime
 import Foundation
+import Formula
 import ImageIO
 import UniformTypeIdentifiers
 import Notebook
@@ -9,6 +10,63 @@ import Testing
 @testable import eMathica
 
 struct NotebookPDFImportTests {
+    @MainActor @Test func editableMarkdownAndMathMLCoexistWithUnmodifiedPDF() async throws {
+        let folder = try Self.makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let archive = folder.appendingPathComponent("Notebook.emathica")
+        let page = try NotebookPage(title: "Mixed imports")
+        let session = try await NotebookWorkspaceEditingSession.create(
+            NotebookWorkspace(title: "Mixed imports", pages: [page]), at: archive
+        )
+        let media = NotebookMediaFileStore(rootURL: folder.appendingPathComponent("Media"))
+        let rect = try NotebookCanvasTransform(x: 24, y: 32, width: 300, height: 160)
+        let pdf = folder.appendingPathComponent("source.pdf")
+        let pdfBytes = try Self.makePDF()
+        try pdfBytes.write(to: pdf)
+        let initial = await session.state()
+        let pdfResult = try await NotebookVisualFileImport.insert(at: pdf, media: media, session: session,
+            pageID: page.id, transform: rect, zIndex: 0, basedOn: initial.basis)
+        let mml = folder.appendingPathComponent("source.mml")
+        let mmlBytes = Data(#"<math xmlns="http://www.w3.org/1998/Math/MathML"><mi>x</mi></math>"#.utf8)
+        try mmlBytes.write(to: mml)
+        let formulaResult = try await NotebookMathMLFileImport.insert(at: mml, into: session,
+            pageID: page.id, transform: rect, zIndex: 1, basedOn: pdfResult.state.basis)
+        let markdown = folder.appendingPathComponent("source.md")
+        let source = "# 原始标题"
+        try Data(source.utf8).write(to: markdown)
+        let block = NotebookCanvasObject(transform: rect, zIndex: 2,
+            content: .text(try .init(markdownSource: NotebookTextFileImport.read(at: markdown))))
+        let beforeText = formulaResult.state.snapshot.content
+        let updatedPage = try #require(beforeText.page(id: page.id)).insertingCanvasObject(block)
+        let afterText = try await session.commit(beforeText.replacingPage(updatedPage), basedOn: formulaResult.state.basis)
+        let updatedSource = "# 更新后的标题"
+        let editing = try NotebookPreviewPlacement.editingText([block.id: updatedSource], on: page.id, in: afterText.snapshot.content)
+        let saved = try await session.commit(editing, basedOn: afterText.basis)
+        let undone = try await session.undo(basedOn: saved.basis)
+        let reverted = try #require(undone.snapshot.content.page(id: page.id)?.canvas.object(id: block.id))
+        #expect(NotebookPreviewPlacement.text(in: reverted) == source)
+        _ = try await session.redo(basedOn: undone.basis)
+        #expect(try Data(contentsOf: pdf) == pdfBytes)
+        #expect(try Data(contentsOf: mml) == mmlBytes)
+        #expect(try Data(contentsOf: markdown) == Data(source.utf8))
+        for file in [pdf, mml, markdown] { try FileManager.default.removeItem(at: file) }
+        let reopened = try await NotebookWorkspaceEditingSession.open(at: archive)
+        let reopenedState = await reopened.state()
+        let actual = try #require(reopenedState.snapshot.content.page(id: page.id))
+        #expect(actual.canvas.objects.map(\.id) == [pdfResult.objectID, formulaResult.objectID, block.id])
+        let restoredMarkdown = try #require(actual.canvas.object(id: block.id))
+        #expect(NotebookPreviewPlacement.text(in: restoredMarkdown) == updatedSource)
+        #expect(NotebookMarkdownProjection.rows(updatedSource).map(\.kind) == [.heading(1)])
+        let restoredFormula = try #require(actual.canvas.object(id: formulaResult.objectID))
+        guard case .formula(let formula) = restoredFormula.content else { Issue.record("Expected native formula"); return }
+        #expect(formula.content == [.symbol("x")])
+        let restoredPDF = try #require(actual.canvas.object(id: pdfResult.objectID))
+        guard case .media(let resource) = restoredPDF.content,
+            case .found(let asset) = await media.resolve(resource.reference, kind: .pdf)
+            else { Issue.record("Expected original embedded PDF"); return }
+        #expect(asset.data == pdfBytes)
+    }
+
     @Test func importsOriginalPDFAndRendersFromCopiedBytesAfterColdReopen() async throws {
         let folder = try Self.makeFolder()
         defer { try? FileManager.default.removeItem(at: folder) }

@@ -34,7 +34,7 @@ struct NotebookPreviewCanvas: View {
     let formulaBox: UUID?
     let formulaLine: Int?
     let formulaModel: SpaceFormulaEditorModel?
-    let textBinding: (UUID) -> Binding<String>
+    let textBinding: (UUID, Int) -> Binding<String>
     let onPlace: (UUID, CGRect, @escaping () -> Void) -> Void
     let onEditFormula: (UUID, Int?, Formula) -> Void
     let onNewFormula: (UUID) -> Void
@@ -48,6 +48,7 @@ struct NotebookPreviewCanvas: View {
     let saveSpace: (NotebookSpaceEditingDraft) async throws -> Void
     let onSpaceError: (String) -> Void
     let onDeleteObject: (UUID) -> Void
+    let onToggleTextLock: (UUID, Bool) -> Void
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var calculatorRegistry = NotebookEmbeddedCalculatorRegistry()
@@ -99,11 +100,12 @@ struct NotebookPreviewCanvas: View {
                                 block: block,
                                 canArrange: canArrange,
                                 selected: interaction.selection == block.id,
-                                editing: (!isFocusedCalculator && interaction.editing == block.id) || formulaBox == block.id,
+                                editing: !block.object.isTextEditingLocked && ((!isFocusedCalculator && interaction.editing == block.id) || formulaBox == block.id),
                                 graphSelected: interaction.canNavigateGraph(block.id),
                                 focusedFrame: nil,
                                 calculatorRegistry: calculatorRegistry,
-                                text: block.kind == nil ? textBinding(block.id) : .constant(""),
+                                text: block.kind == nil ? textBinding(block.id, 0) : .constant(""),
+                                textSegmentBinding: { textBinding(block.id, $0) },
                                 mediaStore: mediaStore,
                                 formulaLine: formulaLine,
                                 formulaModel: formulaBox == block.id ? formulaModel : nil,
@@ -122,6 +124,10 @@ struct NotebookPreviewCanvas: View {
                                 finish: endEditing,
                                 onPlaneWorkspace: { workspace in planeWorkspaces[block.id] = workspace },
                                 onDelete: { deleteBlock(block.id) },
+                                onToggleTextLock: {
+                                    if interaction.editing == block.id { endEditing() }
+                                    onToggleTextLock(block.id, !block.object.isTextEditingLocked)
+                                },
                                 place: { frame, finished in onPlace(block.id, frame, finished) }
                             )
                             .opacity(isFocusedCalculator ? 0.25 : 1)
@@ -398,6 +404,7 @@ struct NotebookPreviewCanvas: View {
             return
         }
         if let object = blocks.first(where: { $0.id == id })?.object {
+            if object.isTextEditingLocked { choose(id); return }
             if case .media = object.content { choose(id); return }
             if case .text = object.content { activeTextBox = id }
             else { activeTextBox = nil }
@@ -462,6 +469,7 @@ private struct NotebookPreviewFloatingObject: View {
     let focusedFrame: CGRect?
     let calculatorRegistry: NotebookEmbeddedCalculatorRegistry
     @Binding var text: String
+    let textSegmentBinding: (Int) -> Binding<String>
     let mediaStore: NotebookMediaFileStore?
     let formulaLine: Int?
     let formulaModel: SpaceFormulaEditorModel?
@@ -473,6 +481,7 @@ private struct NotebookPreviewFloatingObject: View {
     let finish: () -> Void
     let onPlaneWorkspace: (PlaneWorkspaceModel?) -> Void
     let onDelete: () -> Void
+    let onToggleTextLock: () -> Void
     let place: (CGRect, @escaping () -> Void) -> Void
 
     @GestureState private var moved: CGSize = .zero
@@ -588,32 +597,49 @@ private struct NotebookPreviewFloatingObject: View {
                     .accessibilityLabel("公式块")
                     .accessibilityAction(named: Text("编辑公式"), edit)
             }
+        } else if case .text(let value) = block.object.content, value.markdownSource != nil {
+            if editing {
+                TextEditor(text: $text)
+                    .font(.system(.body, design: .monospaced))
+                    .scrollContentBackground(.hidden)
+                    .padding(5)
+                    .focused($textFocused)
+                    .disabled(!canArrange)
+                    .accessibilityLabel("Markdown 源码")
+            } else {
+                NotebookMarkdownPreview(source: text)
+                    .accessibilityAction(named: Text("编辑 Markdown 源码"), edit)
+            }
         } else if !block.textFormulas.isEmpty || formulaModel != nil {
             ScrollViewReader { proxy in
                 ScrollView(.vertical) {
                     VStack(alignment: .leading, spacing: 6) {
-                        if editing {
-                            TextEditor(text: $text)
-                                .font(.body)
-                                .scrollContentBackground(.hidden)
-                                .frame(minHeight: max(54, min(138, CGFloat(text.components(separatedBy: "\n").count + 1) * 20)))
-                                .disabled(formulaModel != nil || !canArrange)
-                                .accessibilityLabel("文本框正文")
-                        } else if !text.isEmpty {
-                            Text(text).font(.body).padding(.horizontal, 5)
-                        }
-                        ForEach(Array(block.textFormulas.enumerated()), id: \.offset) { line, formula in
-                            if let formulaModel, formulaLine == line {
+                        let formulas = block.textFormulas
+                        ForEach(0..<(2 * formulas.count + 1), id: \.self) { row in
+                            let line = row / 2
+                            if row.isMultiple(of: 2) {
+                                let segment = textSegmentBinding(line)
+                                if editing {
+                                    TextEditor(text: segment)
+                                        .font(.body)
+                                        .scrollContentBackground(.hidden)
+                                        .frame(minHeight: max(38, min(138, CGFloat(segment.wrappedValue.components(separatedBy: "\n").count + 1) * 20)))
+                                        .disabled(formulaModel != nil || !canArrange)
+                                        .accessibilityLabel("文本框正文 \(line + 1)")
+                                } else if !segment.wrappedValue.isEmpty {
+                                    Text(segment.wrappedValue).font(.body).padding(.horizontal, 5)
+                                }
+                            } else if let formulaModel, formulaLine == line {
                                 NotebookPreviewInlineFormula(model: formulaModel).id("activeFormula")
                             } else if editing && formulaModel == nil {
-                                Button { editFormulaLine(line, formula) } label: {
-                                    NotebookPreviewFormulaDisplay(formula: formula, maxScale: 1)
+                                Button { editFormulaLine(line, formulas[line]) } label: {
+                                    NotebookPreviewFormulaDisplay(formula: formulas[line], maxScale: 1)
                                         .frame(height: 62).allowsHitTesting(false)
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("编辑正文公式")
                             } else {
-                                NotebookPreviewFormulaDisplay(formula: formula, maxScale: 1)
+                                NotebookPreviewFormulaDisplay(formula: formulas[line], maxScale: 1)
                                     .frame(height: 62)
                             }
                         }
@@ -649,9 +675,15 @@ private struct NotebookPreviewFloatingObject: View {
     }
 
     @ViewBuilder private var arrangeMenu: some View {
-        Button("编辑", action: edit)
-        if case .text = block.object.content {
-            Button("在此框插入公式", systemImage: "function", action: newFormula)
+        Button("编辑", action: edit).disabled(block.object.isTextEditingLocked)
+        if case .text(let value) = block.object.content {
+            if value.markdownSource == nil && !value.isEditingLocked {
+                Button("在此框插入公式", systemImage: "function", action: newFormula)
+            }
+            Button(value.isEditingLocked ? "解锁文字编辑" : "锁定文字编辑",
+                   systemImage: value.isEditingLocked ? "lock.open" : "lock",
+                   action: onToggleTextLock)
+                .disabled(!canArrange)
         }
         if let kind = block.kind {
             Button("打开\(kind.title)计算器", systemImage: "arrow.up.left.and.arrow.down.right", action: edit)

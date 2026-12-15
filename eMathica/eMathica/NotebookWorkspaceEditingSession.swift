@@ -80,6 +80,18 @@ actor NotebookWorkspaceEditingSession {
         }
     }
 
+    /// A dedicated history transaction changes the editing flag, not the text or placement.
+    func setTextEditingLocked(_ locked: Bool, objectID: UUID, on pageID: NotebookPageID,
+                              basedOn basis: DocumentCallbackBasis) async throws -> NotebookWorkspaceEditingState {
+        try await publish(basedOn: basis) { staged in
+            let workspace = staged.current.content
+            guard let page = workspace.page(id: pageID) else { throw NotebookWorkspaceError.pageNotFound(pageID) }
+            guard let object = page.canvas.object(id: objectID) else { throw NotebookCanvasError.objectNotFound(objectID) }
+            let updated = try page.replacingCanvasObject(object.settingTextEditingLocked(locked))
+            return try staged.commit(workspace.replacingPage(updated), basedOn: basis.revision)
+        }
+    }
+
     /// Inserts an independent snapshot of the authored notation. A caller can supply a
     /// freshly written Formula or a calculator's existing Formula; neither stays linked.
     func insertFormulaBlock(

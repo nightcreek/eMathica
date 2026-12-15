@@ -4,6 +4,10 @@ import Foundation
 nonisolated enum NotebookTextFileImport {
     static let limit = 1_048_576
 
+    static func isMarkdown(_ url: URL) -> Bool {
+        ["md", "markdown"].contains(url.pathExtension.lowercased())
+    }
+
     static func read(at url: URL) throws -> String {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -18,6 +22,7 @@ nonisolated enum NotebookTextFileImport {
         guard data.count <= limit else { throw ImportError.tooLarge }
         guard var text = String(data: data, encoding: .utf8) else { throw ImportError.invalidUTF8 }
         if text.first == "\u{FEFF}" { text.removeFirst() }
+        if isMarkdown(url) { return text }
         return text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
     }
 

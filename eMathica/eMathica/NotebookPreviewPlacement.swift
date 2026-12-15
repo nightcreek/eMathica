@@ -60,18 +60,65 @@ nonisolated enum NotebookPreviewPlacement {
 
     static func text(in object: NotebookCanvasObject) -> String? {
         guard case .text(let content) = object.content else { return nil }
+        if let markdown = content.markdownSource { return markdown }
         return content.paragraphs.filter { $0.formula == nil }.map { $0.runs.map(\.text).joined() }.joined(separator: "\n")
     }
 
     static func editingText(_ edits: [UUID: String], on pageID: NotebookPageID,
                             in workspace: NotebookWorkspace) throws -> NotebookWorkspace {
+        try editingTextSegments(edits.mapValues { [0: $0] }, on: pageID, in: workspace)
+    }
+
+    /// Segment n is the consecutive text between formula n-1 and formula n.
+    static func textSegment(_ number: Int, in object: NotebookCanvasObject) -> String? {
+        guard case .text(let content) = object.content, number >= 0 else { return nil }
+        if let markdown = content.markdownSource { return number == 0 ? markdown : nil }
+        var segments: [[NotebookTextParagraph]] = [[]]
+        for paragraph in content.paragraphs {
+            if paragraph.formula != nil { segments.append([]) }
+            else { segments[segments.count - 1].append(paragraph) }
+        }
+        guard segments.indices.contains(number) else { return nil }
+        return segments[number].map { $0.runs.map(\.text).joined() }.joined(separator: "\n")
+    }
+
+    static func editingTextSegments(_ edits: [UUID: [Int: String]], on pageID: NotebookPageID,
+                                    in workspace: NotebookWorkspace) throws -> NotebookWorkspace {
         guard let page = workspace.page(id: pageID) else { throw NotebookWorkspaceError.pageNotFound(pageID) }
-        let replacements = try edits.map { id, value in
+        let replacements = try edits.map { id, values in
             guard let object = page.canvas.object(id: id) else { throw NotebookCanvasError.objectNotFound(id) }
-            guard case .text(let old) = object.content else { throw NotebookCanvasError.invalidTextContent }
-            return try object.replacingText(textContent(value, formulas: old.paragraphs.compactMap(\.formula)))
+            return try object.replacingText(textApplying(values, to: object))
         }
         return try workspace.replacingPage(page.replacingCanvasObjects(replacements))
+    }
+
+    static func textApplying(_ edits: [Int: String], to object: NotebookCanvasObject) throws -> NotebookTextContent {
+        guard case .text(let old) = object.content else { throw NotebookCanvasError.invalidTextContent }
+        guard edits.keys.allSatisfy({ textSegment($0, in: object) != nil }) else {
+            throw NotebookCanvasError.textIndexOutOfBounds
+        }
+        if old.markdownSource != nil {
+            if let replacement = edits[0] { return try NotebookTextContent(markdownSource: replacement) }
+            return old
+        }
+        var result: [NotebookTextParagraph] = []
+        var segment: [NotebookTextParagraph] = []
+        var index = 0
+        func flush() {
+            result += edits[index].map { textContent($0).paragraphs } ?? segment
+            segment.removeAll()
+        }
+        for paragraph in old.paragraphs {
+            if paragraph.formula != nil {
+                flush()
+                result.append(paragraph)
+                index += 1
+            } else {
+                segment.append(paragraph)
+            }
+        }
+        flush()
+        return NotebookTextContent(paragraphs: result)
     }
 
     static func textContent(_ value: String, formulas: [Formula] = []) -> NotebookTextContent {

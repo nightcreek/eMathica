@@ -352,25 +352,76 @@ public struct NotebookTextParagraph: Hashable, Codable, Sendable {
 }
 public enum NotebookTextListKind: String, Hashable, Codable, Sendable { case unordered, ordered }
 public struct NotebookTextContent: Hashable, Codable, Sendable {
+    public static let maximumMarkdownBytes = 256 * 1024
     public let paragraphs: [NotebookTextParagraph]
-    public init(paragraphs: [NotebookTextParagraph]) { self.paragraphs = paragraphs }
+    public let markdownSource: String?
+    /// A reversible editing restriction, not a file permission or a placement lock.
+    public let isEditingLocked: Bool
+
+    public init(paragraphs: [NotebookTextParagraph]) {
+        self.init(paragraphs: paragraphs, source: nil, isLocked: false)
+    }
+
+    public init(markdownSource: String) throws {
+        guard markdownSource.utf8.count <= Self.maximumMarkdownBytes else { throw NotebookCanvasError.invalidTextContent }
+        self.init(paragraphs: [], source: markdownSource, isLocked: false)
+    }
+
+    private init(paragraphs: [NotebookTextParagraph], source: String?, isLocked: Bool) {
+        self.paragraphs = paragraphs
+        self.markdownSource = source
+        self.isEditingLocked = isLocked
+    }
+
+    fileprivate func settingEditingLocked(_ locked: Bool) -> Self {
+        .init(paragraphs: paragraphs, source: markdownSource, isLocked: locked)
+    }
+
+    fileprivate func copyingWithParagraphs(_ paragraphs: [NotebookTextParagraph]) -> Self {
+        .init(paragraphs: paragraphs, source: markdownSource, isLocked: isEditingLocked)
+    }
+
+    private enum CodingKeys: String, CodingKey { case paragraphs, markdownSource, isEditingLocked }
+
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(paragraphs, forKey: .paragraphs)
+        try values.encodeIfPresent(markdownSource, forKey: .markdownSource)
+        if isEditingLocked { try values.encode(true, forKey: .isEditingLocked) }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let paragraphs = try container.decode([NotebookTextParagraph].self, forKey: .paragraphs)
+        let source = try container.decodeIfPresent(String.self, forKey: .markdownSource)
+        if let source {
+            guard paragraphs.isEmpty, source.utf8.count <= Self.maximumMarkdownBytes else {
+                throw NotebookCanvasError.invalidTextContent
+            }
+        }
+        let locked = container.contains(.isEditingLocked) ? try container.decode(Bool.self, forKey: .isEditingLocked) : false
+        self.init(paragraphs: paragraphs, source: source, isLocked: locked)
+    }
 
     public func insertingParagraph(_ paragraph: NotebookTextParagraph, at index: Int) throws -> Self {
-        guard (0...paragraphs.count).contains(index) else { throw NotebookCanvasError.textIndexOutOfBounds }
+        guard !isEditingLocked else { throw NotebookCanvasError.textEditingLocked }
+        guard markdownSource == nil, (0...paragraphs.count).contains(index) else { throw NotebookCanvasError.textIndexOutOfBounds }
         var next = paragraphs
         next.insert(paragraph, at: index)
         return Self(paragraphs: next)
     }
 
     public func replacingParagraph(at index: Int, with paragraph: NotebookTextParagraph) throws -> Self {
-        guard paragraphs.indices.contains(index) else { throw NotebookCanvasError.textIndexOutOfBounds }
+        guard !isEditingLocked else { throw NotebookCanvasError.textEditingLocked }
+        guard markdownSource == nil, paragraphs.indices.contains(index) else { throw NotebookCanvasError.textIndexOutOfBounds }
         var next = paragraphs
         next[index] = paragraph
         return Self(paragraphs: next)
     }
 
     public func removingParagraph(at index: Int) throws -> Self {
-        guard paragraphs.indices.contains(index) else { throw NotebookCanvasError.textIndexOutOfBounds }
+        guard !isEditingLocked else { throw NotebookCanvasError.textEditingLocked }
+        guard markdownSource == nil, paragraphs.indices.contains(index) else { throw NotebookCanvasError.textIndexOutOfBounds }
         var next = paragraphs
         next.remove(at: index)
         return Self(paragraphs: next)
@@ -871,8 +922,20 @@ public struct NotebookCanvasObject: Hashable, Codable, Sendable {
                     content: .handwriting(handwriting))
     }
 
+    public var isTextEditingLocked: Bool {
+        guard case .text(let text) = content else { return false }
+        return text.isEditingLocked
+    }
+
+    public func settingTextEditingLocked(_ locked: Bool) throws -> Self {
+        guard case .text(let text) = content else { throw NotebookCanvasError.invalidTextContent }
+        return Self(id: id, transform: transform, zIndex: zIndex, groupID: groupID,
+                    content: .text(text.settingEditingLocked(locked)))
+    }
+
     public func replacingText(_ text: NotebookTextContent) throws -> Self {
         guard case .text = content else { throw NotebookCanvasError.invalidTextContent }
+        guard !isTextEditingLocked else { throw NotebookCanvasError.textEditingLocked }
         return Self(id: id, transform: transform, zIndex: zIndex, groupID: groupID,
                     content: .text(text))
     }
@@ -917,7 +980,8 @@ public struct NotebookCanvasObject: Hashable, Codable, Sendable {
     func copiedContent(moduleInstanceIDMap: [NotebookModuleInstanceID: NotebookModuleInstanceID]) throws -> NotebookCanvasObjectContent {
         switch content {
         case .text(let value):
-            return .text(NotebookTextContent(paragraphs: try value.paragraphs.map { paragraph in
+            if value.markdownSource != nil { return .text(value) }
+            return .text(value.copyingWithParagraphs(try value.paragraphs.map { paragraph in
                 guard let formula = paragraph.formula else { return paragraph }
                 return .init(formula: try Formula(content: formula.content))
             }))
@@ -1033,7 +1097,7 @@ public struct NotebookCanvasObject: Hashable, Codable, Sendable {
 public enum NotebookCanvasError: Error, Equatable, Sendable {
     case invalidGeometry, invalidStyle, invalidStroke, invalidShape, invalidTextContent, invalidFormulaContent
     case staleFormulaBasis, invalidFormulaEditResult, textIndexOutOfBounds, invalidTable, invalidMindMap
-    case tableIndexOutOfBounds, mindMapNodeNotFound(UUID)
+    case tableIndexOutOfBounds, mindMapNodeNotFound(UUID), textEditingLocked
     case duplicateIdentity, objectNotFound(UUID), strokeNotFound(UUID), invalidObjectOrder, invalidCanvasObjectCopyMapping, eraseIndexOutOfBounds
     case missingCalculatorCopy(NotebookModuleInstanceID)
 }
@@ -1084,6 +1148,10 @@ public struct NotebookCanvas: Hashable, Codable, Sendable {
     }
     public func replacing(_ object: NotebookCanvasObject) throws -> Self {
         guard let index = objects.firstIndex(where: { $0.id == object.id }) else { throw NotebookCanvasError.objectNotFound(object.id) }
+        if case .text(let prior) = objects[index].content, prior.isEditingLocked {
+            guard case .text(let proposed) = object.content,
+                  prior == proposed.settingEditingLocked(true) else { throw NotebookCanvasError.textEditingLocked }
+        }
         var next = objects; next[index] = object
         return try Self(objects: next, background: background)
     }
